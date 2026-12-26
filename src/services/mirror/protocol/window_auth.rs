@@ -196,6 +196,52 @@ mod tests {
     }
 
     #[test]
+    fn switch_task_keeps_main_and_accepts_only_one_submitted_window() {
+        let peer = "F1F2F3F4";
+        let service = MirrorCastChannelService::new("FIXTURE_PC", "测试电脑");
+        let routes = PluginRoutes::default();
+        let route = routes.register(peer, MIRROR_CAST_FULL_SERVICE_NAME);
+        let sender = route.sender();
+        let lease = sender.lease_id().key();
+        assert!(service.bind_signaling_lease(peer, &sender));
+        let create = |screen_id: u32, source| {
+            let msg = MirrorCastMessage::ScreenConfigurationChanged(Box::new(
+                ProtoScreenConfigurationChanged {
+                    session_id: 50 + u64::from(screen_id),
+                    screen_id,
+                    configuration: screen_config::ON_CREATE,
+                    on_create_from: source,
+                    port: 7236 + screen_id,
+                    ..Default::default()
+                },
+            ));
+            service.handle_authenticated_channel_payload(peer, &msg.encode(), &sender).unwrap();
+            service.screen_config(peer, screen_id).unwrap()
+        };
+        let main = create(0, create_screen_reason::NONE);
+        let key = MirrorScreenKey::new(peer, &main);
+        assert!(service.switch_current_task(&key));
+        let mut pending = route.claim_pending();
+        let request = pending.pop().expect("主屏应发出分离请求");
+        request.submit_with(|bytes| {
+            let MirrorCastMessage::ScreenAction(action) = MirrorCastMessage::decode(bytes)? else {
+                panic!("应为屏幕动作");
+            };
+            assert_eq!(action.action, screen_action::SWITCH_TASK_TO_NEW_SCREEN);
+            assert_eq!((action.screen_id, action.session_id), (0, 50));
+            service.signal_result(peer, lease, bytes, false);
+            assert!(!service.sessions.read().unwrap()[peer].relays.waiting());
+            service.signal_result(peer, lease, bytes, true);
+            anyhow::Ok(())
+        }).unwrap();
+        let app = create(1, create_screen_reason::SWITCH_TASK);
+        assert!(app.authorized_app_relay);
+        assert!(!service.switch_current_task(&MirrorScreenKey::new(peer, &app)));
+        assert!(!create(2, create_screen_reason::SWITCH_TASK).authorized_app_relay);
+        assert!(key.matches(&service.screen_config(peer, 0).unwrap()));
+    }
+
+    #[test]
     fn desktop_recent_app_request_authorizes_fresh_and_reused_channel_windows() {
         let peer = "F1F2F3F4";
         let service = MirrorCastChannelService::new("FIXTURE_PC", "测试电脑");

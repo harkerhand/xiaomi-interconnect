@@ -102,6 +102,8 @@ pub(super) struct RelayBook {
     pub(super) window_auth: Option<media_auth::SignaledMediaAuth>,
     pending: HashMap<u64, PendingRelay>,
     pending_app_windows: Vec<PendingAppWindow>,
+    // 当前任务没有预先指定的包名，只按主屏会话、明确的建屏原因和短时间窗口关联一次。
+    pending_switch: Option<(u64, Instant)>,
     completed: VecDeque<u64>,
 }
 
@@ -143,7 +145,17 @@ impl RelayBook {
     }
 
     pub(super) fn waiting(&self) -> bool {
-        !self.pending.is_empty() || !self.pending_app_windows.is_empty()
+        !self.pending.is_empty() || !self.pending_app_windows.is_empty() || self.switch_pending()
+    }
+
+    fn switch_pending(&self) -> bool {
+        self.pending_switch.is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(10))
+    }
+
+    pub(super) fn retain_switch_for(&mut self, main: Option<u64>) {
+        if self.pending_switch.is_some_and(|(id, _)| Some(id) != main) {
+            self.pending_switch = None;
+        }
     }
 
     pub(super) fn unique(&self) -> bool {
@@ -216,10 +228,17 @@ impl RelayBook {
     }
 
     pub(super) fn matches_pending_app_window(&self, source: i32, app_id: &str) -> bool {
+        if source == create_screen_reason::SWITCH_TASK && self.switch_pending() {
+            return true;
+        }
         self.find_pending_app_window_index(source, app_id).is_some()
     }
 
     pub(super) fn consume_pending_app_window(&mut self, source: i32, app_id: &str) -> bool {
+        if source == create_screen_reason::SWITCH_TASK && self.switch_pending() {
+            self.pending_switch = None;
+            return true;
+        }
         if let Some(idx) = self.find_pending_app_window_index(source, app_id) {
             self.pending_app_windows.remove(idx);
             true
@@ -241,6 +260,9 @@ impl RelayBook {
     }
 
     fn expire(&mut self, now: Instant) -> bool {
+        if self.pending_switch.is_some_and(|(_, at)| now.duration_since(at) >= Duration::from_secs(10)) {
+            self.pending_switch = None;
+        }
         let count = self.pending.len();
         self.pending.retain(|session_id, request| {
             let keep = now.duration_since(request.started) < Duration::from_secs(25);
@@ -322,6 +344,20 @@ impl MirrorCastPeerSession {
 }
 
 impl MirrorCastChannelService {
+    /// 任务分离只能从原信令通道的主屏发起，不向设备级队列回退。
+    pub(crate) fn switch_current_task(&self, key: &MirrorScreenKey) -> bool {
+        if key.screen_id != 0 || key.signaling_lease.is_none() {
+            return false;
+        }
+        let request = MirrorCastMessage::ScreenAction(ProtoScreenAction {
+            session_id: key.session_id,
+            screen_id: key.screen_id,
+            action: screen_action::SWITCH_TASK_TO_NEW_SCREEN,
+            ..Default::default()
+        });
+        self.send_screen_input(key, request).is_some()
+    }
+
     pub(super) fn prepare_relay(
         &self,
         peer: &str,
@@ -460,6 +496,21 @@ impl MirrorCastChannelService {
             return;
         }
         let (id, phase, source) = match MirrorCastMessage::decode(bytes) {
+            Ok(MirrorCastMessage::ScreenAction(a))
+                if a.action == screen_action::SWITCH_TASK_TO_NEW_SCREEN && a.screen_id == 0 =>
+            {
+                let mut sessions = self.sessions.write().unwrap();
+                if let Some(entry) = sessions.get_mut(peer).filter(|entry| {
+                    entry.signaling_lease_key() == Some(lease)
+                        && entry.signaling_lease_is_live()
+                        && entry.screens.get(&0).is_some_and(|main| main.session_id == a.session_id)
+                }) {
+                    if submitted {
+                        entry.relays.pending_switch = Some((a.session_id, Instant::now()));
+                    }
+                }
+                return;
+            }
             Ok(MirrorCastMessage::SimpleEvent(e)) if e.event == 27 => (
                 e.session_id,
                 Negotiation::AwaitingOpen,
@@ -561,6 +612,9 @@ impl MirrorCastChannelService {
             return;
         }
         entry.screens.remove(&key.screen_id);
+        if key.screen_id == 0 {
+            entry.relays.retain_switch_for(None);
+        }
         entry.forget_unused_session_auth(key.session_id);
         if entry.signaling_lease_is_live() {
             let mut frames = vec![];
@@ -636,6 +690,23 @@ mod tests {
             if action.action == screen_action::SYNC_SCREEN_INFO && action.width > action.height && action.height > 0)));
         assert!(!actions.iter().any(|msg|matches!(msg,MirrorCastMessage::ScreenAction(a) if a.action==screen_action::OPEN_MIRROR_SCREEN)));
         assert_eq!(svc.prepare_relay(peer, None, 101).len(), 1);
+    }
+
+    #[test]
+    fn switch_task_is_single_use_and_bound_to_the_main_session() {
+        let mut book = RelayBook::default();
+        let source = create_screen_reason::SWITCH_TASK;
+        book.pending_switch = Some((10, Instant::now()));
+        assert!(!book.consume_pending_app_window(create_screen_reason::NONE, ""));
+        book.retain_switch_for(Some(10));
+        assert!(book.consume_pending_app_window(source, "com.example.demo"));
+        assert!(!book.consume_pending_app_window(source, ""));
+        book.pending_switch = Some((11, Instant::now()));
+        book.retain_switch_for(Some(12));
+        assert!(!book.matches_pending_app_window(source, ""));
+        book.pending_switch = Some((12, Instant::now()));
+        book.expire(Instant::now() + Duration::from_secs(11));
+        assert!(!book.matches_pending_app_window(source, ""));
     }
 
     #[test]

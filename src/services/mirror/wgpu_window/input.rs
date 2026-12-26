@@ -56,6 +56,7 @@ impl MirrorInputHandler {
     /// - 12：右上缩放
     /// - 20、21、22：刷新 IDR、置顶、声音，原生标题栏靠右，其余靠左
     /// - 23：Windows 唤醒手机
+    /// - 24：分离当前手机应用
     /// - 30：顶部可拖动区域
     /// - 0..=2：底部导航栏（最近任务、主页、返回）
     /// - -1：视频区域
@@ -103,6 +104,13 @@ impl MirrorInputHandler {
             if native {
                 return 30;
             }
+            if cfg!(target_os = "windows")
+                && sw >= 286.0 * s
+                && (x - (sx0 + 160.0 * s)).abs() <= 15.0 * s
+                && (y - cy).abs() <= 13.0 * s
+            {
+                return 24;
+            }
             // 窄窗给右侧窗口键留出空间，与着色器保持一致。
             if cfg!(target_os = "windows")
                 && sw >= 252.0 * s
@@ -140,7 +148,13 @@ impl MirrorInputHandler {
     }
 
     pub(super) fn pointer_target(&self, x: f32, y: f32, win_w: f32, win_h: f32, video_rect: [f32; 4]) -> i32 {
-        Self::hit_test_chrome_with_rect(x, y, win_w, win_h, video_rect, self.native_titlebar_height)
+        let hit = Self::hit_test_chrome_with_rect(
+            x, y, win_w, win_h, video_rect, self.native_titlebar_height,
+        );
+        if hit == 24 && !self.control.can_switch_task() {
+            return 30;
+        }
+        hit
     }
 
     pub(super) fn hit_test_nav_bar(x: f32, y: f32, win_w: f32, win_h: f32) -> i32 {
@@ -287,6 +301,7 @@ impl MirrorInputHandler {
                     22 => self.control.toggle_audio_routing(),
                     #[cfg(target_os = "windows")]
                     23 => self.control.wake_phone(),
+                    24 => self.control.switch_task(),
                     _ => {}
                 }
             }
@@ -340,6 +355,8 @@ mod tests {
         assert_eq!([74.0, 108.0, 142.0].map(hit), [21, 20, 22]);
         #[cfg(target_os = "windows")]
         assert_eq!(hit(176.0), 23);
+        #[cfg(target_os = "windows")]
+        assert_eq!(hit(210.0), 24);
         assert_eq!([458.0, 492.0, 526.0].map(hit), [11, 12, 10]);
         assert_eq!(hit(300.0), 30);
     }

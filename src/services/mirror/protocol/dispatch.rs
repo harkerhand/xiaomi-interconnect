@@ -301,6 +301,8 @@ impl MirrorCastChannelService {
                                     ..Default::default()
                                 }
                             });
+                            let main = entry.screens.get(&0).map(|s| s.session_id);
+                            entry.relays.retain_switch_for(main);
                             display_cfg.uses_window_auth = entry.uses_window_auth(
                                 cfg.screen_id,
                                 cfg.session_id,
@@ -340,6 +342,7 @@ impl MirrorCastChannelService {
                                 false
                             } else {
                                 is_new_display
+                                    && cfg.screen_id != 0
                                     && (entry.relays.created(
                                         cfg.screen_id,
                                         cfg.session_id,
@@ -480,6 +483,9 @@ impl MirrorCastChannelService {
                                         .is_some_and(|screen| screen.session_id == cfg.session_id)
                                 {
                                     sess.screens.remove(&cfg.screen_id);
+                                    if cfg.screen_id == 0 {
+                                        sess.relays.retain_switch_for(None);
+                                    }
                                     sess.forget_unused_session_auth(cfg.session_id);
                                     true
                                 } else {

@@ -176,6 +176,7 @@ pub(crate) enum WindowEvent {
     ToggleAudio,
     Closed,
     Keyboard(KeyboardInput),
+    SwitchTask,
 }
 
 /// 投屏窗口子进程从宿主读取到的消息。
@@ -921,7 +922,11 @@ mod windows_pipe {
                 }
             });
             let mut cancel_fut = Box::pin(async move {
-                let _ = cancel_rx.wait_for(|&cancelled| cancelled).await;
+                // 正常释放最后一个写端也会关闭通知通道。此时应让写循环排空已入队的
+                // 握手、分离请求和关闭事件；只有显式中断才抢占写循环。
+                if cancel_rx.wait_for(|&cancelled| cancelled).await.is_err() {
+                    std::future::pending::<()>().await;
+                }
             });
             tokio::select! {
                 _ = &mut read_fut => {}

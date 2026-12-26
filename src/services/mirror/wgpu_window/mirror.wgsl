@@ -12,7 +12,7 @@ struct Uniforms {
     chrome_anim: f32,
     is_audio_on: u32,
     native_titlebar_height: f32,
-    show_wake: u32,
+    windows_tools: u32,
 };
 
 @group(0) @binding(0) var tex_y: texture_2d<f32>;
@@ -140,6 +140,14 @@ fn toolbar_button(bg: vec3<f32>, delta: vec2<f32>, s: f32, id: i32) -> vec3<f32>
             let arc = select(abs(length(q) - 5.5), length(q - vec2<f32>(3.3, -4.4)), q.y < -1.33333 * q.x);
             stroke = min(arc, sd_segment(p, vec2<f32>(0.0, -6.5), vec2<f32>(0.0, 0.0)));
         }
+        case 24: {
+            // 右上角开口的窗口和向外箭头。
+            let frame = abs(sd_rounded_box(p + vec2<f32>(0.8, -0.8), vec2<f32>(5.0), 1.2));
+            let shaft = sd_segment(p, vec2<f32>(-1.2, 1.2), vec2<f32>(5.6, -5.6));
+            let head = sd_segment(vec2<f32>(max(p.x, -p.y), min(p.x, -p.y)),
+                vec2<f32>(5.6, 1.4), vec2<f32>(5.6, 5.6));
+            stroke = min(min(shaft, head), max(frame, min(p.x + 1.0, 1.0 - p.y)));
+        }
         case 11: { stroke = sd_segment(p, vec2<f32>(-4.2, 1.0), vec2<f32>(4.2, 1.0)); }
         case 12: { stroke = abs(sd_rounded_box(p, vec2<f32>(3.8), 0.8)); }
         case 10: { stroke = sd_segment(abs(p), vec2<f32>(0.0), vec2<f32>(3.6)); }
@@ -229,8 +237,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = toolbar_button(col, top - vec2<f32>(sx0 + 24.0 * s, cy), s, 21);
         col = toolbar_button(col, top - vec2<f32>(sx0 + 58.0 * s, cy), s, 20);
         col = toolbar_button(col, top - vec2<f32>(sx0 + 92.0 * s, cy), s, 22);
-        if (u.show_wake != 0u && sx1 - sx0 >= 252.0 * s) {
+        if ((u.windows_tools & 1u) != 0u && sw >= 252.0 * s) {
             col = toolbar_button(col, top - vec2<f32>(sx0 + 126.0 * s, cy), s, 23);
+        }
+        if ((u.windows_tools & 2u) != 0u && sw >= 286.0 * s) {
+            col = toolbar_button(col, top - vec2<f32>(sx0 + 160.0 * s, cy), s, 24);
         }
         // 最小化、缩放、关闭。
         col = toolbar_button(col, top - vec2<f32>(sx1 - 92.0 * s, cy), s, 11);

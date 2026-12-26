@@ -362,6 +362,16 @@ impl MirrorSessionHandles<'_> {
 }
 
 /// 判断当前投屏会话上下文是否指向独立应用子屏（`screen_id > 0`）。
+pub(super) fn can_switch_task(backend: &MirrorWindowBackend) -> bool {
+    cfg!(target_os = "windows") && match backend {
+        MirrorWindowBackend::Remote(bridge) => {
+            !bridge.state.read().unwrap_or_else(|e| e.into_inner()).is_subscreen
+        }
+        MirrorWindowBackend::InProcess(context) => context.screen()
+            .is_some_and(|key| key.screen_id == 0 && key.signaling_lease.is_some()),
+    }
+}
+
 fn context_is_subscreen(context: &MirrorSessionContext, source_ip: &str) -> bool {
     if context
         .ticket
@@ -765,6 +775,33 @@ impl MirrorWindowControl {
         }
     }
 
+    pub(super) fn can_switch_task(&self) -> bool {
+        can_switch_task(&self.backend)
+    }
+
+    /// 由手机选择当前前台任务，不根据最近应用列表猜测包名。
+    pub(super) fn switch_task(&self) {
+        if !can_switch_task(&self.backend) {
+            return;
+        }
+        match &self.backend {
+            MirrorWindowBackend::Remote(bridge) => bridge.send_event(WindowEvent::SwitchTask),
+            MirrorWindowBackend::InProcess(context) => {
+                let (Some(host), Some(key)) = (context.handles(), context.screen()) else {
+                    return;
+                };
+                if context.config(&host.mirror_cast, &self.source_ip).is_none() {
+                    return;
+                }
+                if !host.mirror_cast.switch_current_task(key) {
+                    tracing::warn!("当前投屏通道未能发送应用分离请求");
+                } else {
+                    host.flush_outbound();
+                }
+            }
+        }
+    }
+
     /// Android KEYCODE_WAKEUP 只请求点亮屏幕，避免电源切换键把亮屏手机关屏。
     #[cfg(target_os = "windows")]
     pub(super) fn wake_phone(&self) {
@@ -939,6 +976,7 @@ pub(crate) fn dispatch_remote_window_event(control: &MirrorWindowControl, event:
         } => control.send_scroll_swipe(x, y, scroll_up, video_rect),
         WindowEvent::AndroidCommand { cmd_type } => control.send_android_command(cmd_type),
         WindowEvent::Keyboard(input) => control.send_keyboard(input),
+        WindowEvent::SwitchTask => control.switch_task(),
         WindowEvent::RequestIdr => control.request_idr_keyframe(),
         WindowEvent::ToggleAudio => control.toggle_audio_routing(),
         WindowEvent::Hello { .. }
