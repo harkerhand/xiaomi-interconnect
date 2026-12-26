@@ -81,6 +81,8 @@ pub(super) struct BulkStreamController {
     next_send_us: u64,
     in_slow_start: bool,
     last_loss_backoff_us: Option<u64>,
+    // 曾经跑满多个分块，但因过低的历史 RTT 退到单块时，记录连续无重传的起点和最低 RTT。
+    recovery_sample: Option<(u64, u64)>,
     peak_watermark: usize,
     /// 单次 `poll` 内观测到的最小/最大 ACK RTT（微秒），在 `on_poll` 中统一结算。
     poll_min_rtt_us: Option<u64>,
@@ -112,6 +114,7 @@ impl BulkStreamController {
             next_send_us: 0,
             in_slow_start: true,
             last_loss_backoff_us: None,
+            recovery_sample: None,
             peak_watermark: XIAOMI_KCP_STREAM_HIGH_WATERMARK,
             poll_min_rtt_us: None,
             poll_max_rtt_us: None,
@@ -315,6 +318,7 @@ impl BulkStreamController {
     }
 
     fn apply_congestion_backoff(&mut self, now_us: u64, severe: bool) {
+        self.recovery_sample = None;
         let cooldown = self.srtt_us.max(15_000);
         if self
             .last_loss_backoff_us
@@ -353,7 +357,30 @@ impl BulkStreamController {
         let rtx_delta = total_rtx.saturating_sub(self.last_retransmitted_segments);
         self.last_retransmitted_segments = total_rtx;
 
+        let sample = self.poll_min_rtt_us;
         self.commit_poll_rtt(now_us, acked_delta);
+
+        // 单块发送时，分散的 ACK 无法形成足够大的带宽时延积。仅在历史吞吐、
+        // 对端窗口和连续确认均允许时，按近期最低 RTT 重新探测两个分块。
+        if rtx_delta != 0
+            || self.watermark >= BULK_CHUNK_SEGMENTS
+            || self.peak_watermark < 3 * BULK_CHUNK_SEGMENTS
+            || usize::from(rmt_wnd) < 2 * BULK_CHUNK_SEGMENTS
+            || self.last_ack_arrival_us.is_some_and(|last| now_us.saturating_sub(last) > 50_000)
+        {
+            self.recovery_sample = None;
+        } else if let Some(rtt) = sample.filter(|_| acked_delta > 0) {
+            let (since, floor) = self.recovery_sample.get_or_insert((now_us, rtt));
+            *floor = (*floor).min(rtt);
+            if now_us.saturating_sub(*since) >= 250_000 && self.srtt_us <= *floor * 2 {
+                self.min_rtt_curr_us = *floor;
+                self.min_rtt_prev_us = u64::MAX;
+                self.min_rtt_bucket_start_us = now_us;
+                self.watermark = BULK_CHUNK_SEGMENTS;
+                self.send_budget = self.send_budget.max(BULK_CHUNK_SEGMENTS);
+                self.recovery_sample = None;
+            }
+        }
 
         let min_rtt = self.min_rtt_us();
         let srtt = if self.srtt_us > 0 {
@@ -1001,6 +1028,31 @@ mod tests {
             res.throughput_mb_s,
             res.end_watermark
         );
+    }
+
+    #[test]
+    fn bulk_stream_reprobes_after_short_rtt_sample_and_recovery() {
+        // 先跑到高速，短暂拥塞后只剩一个分块在途。旧的极小 RTT 仍在滤波器中，
+        // 链路恢复后每 6 毫秒分四次确认一个分块，不能一直停在单块窗口。
+        let mut ctrl = BulkStreamController::new(0, 0);
+        ctrl.peak_watermark = 320;
+        ctrl.min_rtt_curr_us = 1_000;
+        ctrl.srtt_us = 6_000;
+        ctrl.apply_congestion_backoff(1_000, true);
+        for chunk in 0..120u64 {
+            let now = 10_000 + chunk * 6_000;
+            ctrl.on_poll(now, 0, chunk * 48, 512);
+            let sent = (chunk + 1) * 48;
+            ctrl.on_segments_queued(now, 48, 48, sent);
+            for part in 1..=4 {
+                ctrl.record_ack_rtt_sample(6_000);
+                ctrl.on_poll(now + part * 1_500, 48 - part as usize * 12, sent, 512);
+            }
+            if ctrl.watermark >= BULK_CHUNK_SEGMENTS {
+                return;
+            }
+        }
+        panic!("无重传的恢复阶段仍无法探测第二个分块");
     }
 
     #[test]

@@ -84,6 +84,11 @@ impl ChannelStreamLiveness {
 }
 
 impl<'a> EncryptedChannelStream<'a> {
+    /// 仅返回本次文件流的传输统计，取消或超时后也可供宿主排查降速。
+    pub fn bulk_stream_stats(&self) -> Option<crate::wire::kcp::XiaomiKcpBulkStats> {
+        self.session.bulk_stream_stats()
+    }
+
     /// 底层构造器不提供身份认证。原生引擎对已注册流装配通道/代次准入；
     /// 兼容调用方仍须在上游验证逻辑路由并执行业务许可。
     pub fn new(session: &'a mut XiaomiKcpSession, key: [u8; 32]) -> Self {

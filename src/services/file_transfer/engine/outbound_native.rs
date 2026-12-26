@@ -17,6 +17,19 @@ use super::super::channel_adapter::MISHARE_SERVICE_NAME;
 /// 发送 `FileSendComplete` 后等待对端返回 `FileSendCompleteResponse`（`tag = 8`）的默认超时。
 pub(super) const COMPLETE_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 独立 TCP 监听器与对端主动提供的临时数据端口互不排斥。
+/// 保留原有协商路径，电脑模式只对已验证同账号的局域网通道新增探测。
+fn probe_express(
+    listener_enabled: bool,
+    medium: interconnect_core::sdk::MediumKind,
+    trust: interconnect_core::sdk::AuthenticatedTrust,
+    verified_account: bool,
+) -> bool {
+    use interconnect_core::sdk::{AuthenticatedTrust, MediumKind};
+    medium == MediumKind::Wlan
+        && (!listener_enabled || (trust == AuthenticatedTrust::SameAccount && verified_account))
+}
+
 pub(super) struct NativeSend {
     peer: PeerIdentity,
     meta: FileTransferMetaRequest,
@@ -113,9 +126,13 @@ impl FileTransferEngine {
         };
         let mut negotiated = false;
         let result = (|| {
-            if !self.express_enabled.load(std::sync::atomic::Ordering::Acquire)
-                && ctx.medium == interconnect_core::sdk::MediumKind::Wlan
-            {
+            let listener = self.express_enabled.load(std::sync::atomic::Ordering::Acquire);
+            if (!listener || send.meta.file_size >= 8 * 1024 * 1024) && probe_express(
+                listener,
+                ctx.medium,
+                ctx.trust,
+                ctx.authenticated_account.as_deref().is_some_and(|id| !id.is_empty()),
+            ) {
                 // 手机作为 Express 服务端先交付本次数据端口。原生 KCP 对端直接等待文件请求。
                 if let Some(offer) = super::outbound_negotiated::receive_offer(&mut stream, || {
                     !self.is_cancelled(&send.meta.transfer_id)
@@ -123,6 +140,9 @@ impl FileTransferEngine {
                     negotiated = true;
                     return self.send_negotiated(&send.meta, &send.path, &send.local_name, &mut stream, offer);
                 }
+                tracing::info!("互传未收到 Express 邀请，使用 KCP 文件流");
+            } else {
+                tracing::info!("互传当前通道使用原生 KCP 文件流");
             }
             self.send_file_on_stream(&send.meta, &send.path, &send.local_name, &mut stream, |_, _| {})
         })();
@@ -337,6 +357,12 @@ impl FileTransferEngine {
                 Ok(())
             },
         );
+        if let Some(stats) = stream.bulk_stream_stats() {
+            tracing::info!(count = stats.watermark, status = stats.peak_watermark,
+                elapsed_ms = stats.srtt_us / 1000, "互传 KCP 结束窗口、峰值窗口与平滑往返毫秒");
+            tracing::info!(count = stats.retransmitted_segments, status = stats.remote_window,
+                elapsed_ms = stats.ack_gap_us / 1000, "互传 KCP 重传段数、对端窗口与确认间隔毫秒");
+        }
         if let Err(error) = stream_result {
             if !self.is_cancelled(transfer_id)
                 && stream.is_open()
@@ -445,6 +471,17 @@ impl FileTransferEngine {
 mod tests {
     use super::*;
     use interconnect_core::sdk::protocol::channel_rpc::{ChannelRpcClient, ChannelRpcServer};
+
+    #[test]
+    fn pc_probes_express_only_on_verified_same_account_lan() {
+        use interconnect_core::sdk::{AuthenticatedTrust::*, MediumKind::*};
+        assert!(probe_express(true, Wlan, SameAccount, true));
+        assert!(!probe_express(true, Wlan, SameAccount, false));
+        assert!(!probe_express(true, Wlan, D2d, true));
+        assert!(!probe_express(true, WifiP2p, SameAccount, true));
+        assert!(!probe_express(true, Ble, SameAccount, true));
+        assert!(probe_express(false, Wlan, D2d, false));
+    }
 
     enum PeerCompleteBehavior {
         Echo,

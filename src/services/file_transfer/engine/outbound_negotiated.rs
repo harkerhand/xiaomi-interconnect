@@ -28,7 +28,7 @@ pub(super) fn receive_offer(
     let TlvExpressFrame::Handshake(offer) = TlvExpressFrame::decode_control(inner)? else {
         bail!("对端在互传请求前发送了未知控制帧");
     };
-    tracing::info!(?offer, "WLAN Express 收到数据连接邀请");
+    tracing::info!("WLAN Express 收到数据连接邀请");
     Ok(Some(offer))
 }
 
@@ -141,6 +141,7 @@ impl FileTransferEngine {
         let active = || !self.is_cancelled(task) && liveness.is_open();
         let cipher = DataCipher::new(&offer.service_or_key)?;
         let mut sockets = connect(stream, &offer, active)?;
+        tracing::info!(count = sockets.len(), "互传已建立 Express TCP 数据连接");
         let mut peer_task_id = None;
         let mut accepted = false;
         let result = (|| {
