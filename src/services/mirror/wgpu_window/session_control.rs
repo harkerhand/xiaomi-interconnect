@@ -7,7 +7,8 @@ use crate::services::mirror::protocol::{
 
 use crate::services::mirror::{
     protocol::MirrorCastChannelService, session::CastSession, signaling::MiPlaySignalingService,
-    window_ipc::{CornerRadiiSpec, WindowEvent},
+    touch_injector::TouchInjector,
+    window_ipc::{CornerRadiiSpec, KeyboardInput, WindowEvent},
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -287,6 +288,41 @@ mod window_registry_tests {
         let commands = service.drain_outbound_for(peer);
         assert_eq!(commands.len(), 2);
         assert!(commands.iter().all(|b|matches!(MirrorCastMessage::decode(b).unwrap(),MirrorCastMessage::Command(c) if c.screen_id==3)));
+        dispatch_remote_window_event(&control, WindowEvent::Keyboard(KeyboardInput::Key(66)));
+        dispatch_remote_window_event(
+            &control,
+            WindowEvent::Keyboard(KeyboardInput::Text("文字".into())),
+        );
+        let keys = service.drain_outbound_for(peer);
+        assert_eq!(keys.len(), 3);
+        for (index, frame) in keys.iter().enumerate() {
+            let MirrorCastMessage::Keyboard(key) = MirrorCastMessage::decode(frame).unwrap() else {
+                panic!("预期收到键盘消息");
+            };
+            assert_eq!((key.session_id, key.screen_id), (103, 3));
+            match key.input_type.unwrap() {
+                proto_keyboard::InputType::KeyEvent(event) => {
+                    assert!(index < 2);
+                    assert_eq!((event.code, event.down), (66, index == 0));
+                }
+                proto_keyboard::InputType::Text(text) => {
+                    assert_eq!((index, text.as_str()), (2, "文字"));
+                }
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            control.wake_phone();
+            let wake = service.drain_outbound_for(peer);
+            assert_eq!(wake.len(), 2);
+            for (frame, down) in wake.iter().zip([true, false]) {
+                let MirrorCastMessage::Keyboard(key) = MirrorCastMessage::decode(frame).unwrap() else {
+                    panic!("预期唤醒按键");
+                };
+                assert!(matches!(key.input_type, Some(proto_keyboard::InputType::KeyEvent(event))
+                    if event.code == 224 && event.down == down));
+            }
+        }
         control.toggle_audio_routing();
         assert!(!query_mirror_audio_enabled(&app.clone().into(), ip));
         assert!(query_mirror_audio_enabled(&main.clone().into(), ip));
@@ -653,6 +689,38 @@ impl MirrorWindowControl {
         service.queue_message_for(&self.source_ip, &message);
     }
 
+    /// 只向当前窗口对应的有效投屏会话发送输入，避免同一手机的多个窗口串键。
+    pub(super) fn send_keyboard(&self, input: KeyboardInput) {
+        let context = match &self.backend {
+            MirrorWindowBackend::Remote(bridge) => {
+                bridge.send_event(WindowEvent::Keyboard(input));
+                return;
+            }
+            MirrorWindowBackend::InProcess(context) => context,
+        };
+        let Some(host) = context.handles() else { return };
+        let Some(cfg) = context.config(&host.mirror_cast, &self.source_ip) else { return };
+        let (w, h) = cfg.effective_dimensions();
+        let injector = TouchInjector::with_screen(
+            cfg.session_id, cfg.screen_id, w as f32, h as f32, w, h,
+        );
+        let send = |message: MirrorCastMessage| {
+            if let Some(key) = context.screen().filter(|k| k.signaling_lease.is_none()) {
+                host.mirror_cast.queue_message_for(&key.peer_id, &message);
+            } else {
+                self.send_input(&host.mirror_cast, message);
+            }
+        };
+        match input {
+            KeyboardInput::Text(text) => send(injector.build_proto_text(text)),
+            KeyboardInput::Key(code) => {
+                send(injector.build_proto_key(code, 0, true));
+                send(injector.build_proto_key(code, 0, false));
+            }
+        }
+        host.flush_outbound();
+    }
+
     pub(crate) fn send_android_command(&self, cmd_type: i32) {
         match &self.backend {
             MirrorWindowBackend::Remote(bridge) => {
@@ -695,6 +763,12 @@ impl MirrorWindowControl {
                 }
             }
         }
+    }
+
+    /// Android KEYCODE_WAKEUP 只请求点亮屏幕，避免电源切换键把亮屏手机关屏。
+    #[cfg(target_os = "windows")]
+    pub(super) fn wake_phone(&self) {
+        self.send_keyboard(KeyboardInput::Key(224));
     }
 
     pub(crate) fn request_idr_keyframe(&self) {
@@ -864,6 +938,7 @@ pub(crate) fn dispatch_remote_window_event(control: &MirrorWindowControl, event:
             video_rect,
         } => control.send_scroll_swipe(x, y, scroll_up, video_rect),
         WindowEvent::AndroidCommand { cmd_type } => control.send_android_command(cmd_type),
+        WindowEvent::Keyboard(input) => control.send_keyboard(input),
         WindowEvent::RequestIdr => control.request_idr_keyframe(),
         WindowEvent::ToggleAudio => control.toggle_audio_routing(),
         WindowEvent::Hello { .. }

@@ -141,6 +141,12 @@ pub(crate) enum HostControl {
     Stop,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum KeyboardInput {
+    Text(String),
+    Key(u32),
+}
+
 /// 投屏窗口子进程发送给宿主的生命周期与反控事件（`tag = 3`）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum WindowEvent {
@@ -169,6 +175,7 @@ pub(crate) enum WindowEvent {
     RequestIdr,
     ToggleAudio,
     Closed,
+    Keyboard(KeyboardInput),
 }
 
 /// 投屏窗口子进程从宿主读取到的消息。

@@ -12,7 +12,7 @@ struct Uniforms {
     chrome_anim: f32,
     is_audio_on: u32,
     native_titlebar_height: f32,
-    _pad2: u32,
+    show_wake: u32,
 };
 
 @group(0) @binding(0) var tex_y: texture_2d<f32>;
@@ -67,12 +67,14 @@ fn pin_distance(p: vec2<f32>) -> f32 {
     return min(min(head, side), min(shoulder, min(base, needle)));
 }
 
-// 请求刷新 IDR 的双框图标，前框内部遮住后框。
+// 顺时针刷新箭头，右侧留出缺口，箭头沿圆弧切线指向右下方。
 fn refresh_distance(p: vec2<f32>) -> f32 {
-    let offset = vec2<f32>(1.6, -1.6);
-    let front = sd_rounded_box(p + offset, vec2<f32>(3.8), 1.5);
-    let back = sd_rounded_box(p - offset, vec2<f32>(3.8), 1.5);
-    return abs(min(front, abs(back)));
+    let tip = vec2<f32>(5.0, -2.5);
+    let q = vec2<f32>(p.x, abs(p.y));
+    let arc = select(abs(length(q) - length(tip)), length(q - abs(tip)), q.x > 2.0 * q.y);
+    let wing_a = sd_segment(p, tip, vec2<f32>(1.5, -2.6));
+    let wing_b = sd_segment(p, tip, vec2<f32>(5.6, -6.0));
+    return min(arc, min(wing_a, wing_b));
 }
 
 // p 已折叠到下半平面，超过 45 度时取到弧端的距离，让声波以圆头收尾。
@@ -132,6 +134,12 @@ fn toolbar_button(bg: vec3<f32>, delta: vec2<f32>, s: f32, id: i32) -> vec3<f32>
         case 20: { stroke = refresh_distance(p); }
         // 主屏切换发声端，应用窗口仅切换本地静音。
         case 22: { stroke = speaker_distance(p, selected); }
+        case 23: {
+            // 电源图标：顶部开口的圆弧与中央竖线。
+            let q = vec2<f32>(abs(p.x), p.y);
+            let arc = select(abs(length(q) - 5.5), length(q - vec2<f32>(3.3, -4.4)), q.y < -1.33333 * q.x);
+            stroke = min(arc, sd_segment(p, vec2<f32>(0.0, -6.5), vec2<f32>(0.0, 0.0)));
+        }
         case 11: { stroke = sd_segment(p, vec2<f32>(-4.2, 1.0), vec2<f32>(4.2, 1.0)); }
         case 12: { stroke = abs(sd_rounded_box(p, vec2<f32>(3.8), 0.8)); }
         case 10: { stroke = sd_segment(abs(p), vec2<f32>(0.0), vec2<f32>(3.6)); }
@@ -221,6 +229,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = toolbar_button(col, top - vec2<f32>(sx0 + 24.0 * s, cy), s, 21);
         col = toolbar_button(col, top - vec2<f32>(sx0 + 58.0 * s, cy), s, 20);
         col = toolbar_button(col, top - vec2<f32>(sx0 + 92.0 * s, cy), s, 22);
+        if (u.show_wake != 0u && sx1 - sx0 >= 252.0 * s) {
+            col = toolbar_button(col, top - vec2<f32>(sx0 + 126.0 * s, cy), s, 23);
+        }
         // 最小化、缩放、关闭。
         col = toolbar_button(col, top - vec2<f32>(sx1 - 92.0 * s, cy), s, 11);
         col = toolbar_button(col, top - vec2<f32>(sx1 - 58.0 * s, cy), s, 12);

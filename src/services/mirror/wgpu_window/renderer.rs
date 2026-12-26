@@ -21,7 +21,7 @@ struct MirrorUniforms {
     chrome_anim: f32, // 0.0 = 完全收起，1.0 = 完全展开
     is_audio_on: u32, // 1 表示电脑端播放，0 表示主屏切回手机或应用窗口本地静音。
     native_titlebar_height: f32, // 物理像素，0 表示由着色器绘制窗口控制键。
-    _pad: u32,
+    show_wake: u32,
 }
 
 const MIRROR_WGSL_SHADER: &str = include_str!("mirror.wgsl");
@@ -571,7 +571,7 @@ impl WgpuMirrorRenderer {
             chrome_anim: self.chrome_anim,
             is_audio_on: u32::from(audio_on),
             native_titlebar_height: self.native_titlebar_height,
-            _pad: 0,
+            show_wake: u32::from(cfg!(target_os = "windows")),
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniforms));

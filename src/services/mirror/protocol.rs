@@ -1039,7 +1039,7 @@ mod tests {
     }
 
     #[test]
-    fn locked_status_event_triggers_one_verify_action_while_unlocked_is_skipped() {
+    fn trust_status_respects_platform_unlock_policy() {
         let svc = MirrorCastChannelService::new("PC_DEV_01", "Test Workstation");
         let make_status = |session_id, local_keyguard_status| {
             MirrorCastMessage::Trust(ProtoTrust {
@@ -1088,6 +1088,11 @@ mod tests {
         let first = svc
             .handle_message("PEER_DEMO_01", make_status(100, 1))
             .unwrap();
+        if cfg!(target_os = "windows") {
+            assert!(first.is_empty());
+            assert!(svc.handle_message("PEER_DEMO_01", make_status(101, 1)).unwrap().is_empty());
+            return;
+        }
         assert_eq!(first.len(), 1);
         let first_msg = MirrorCastMessage::decode(&first[0]).unwrap();
         match first_msg {

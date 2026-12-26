@@ -7,6 +7,8 @@ pub struct WindowsMfDecoder {
     transform: windows::Win32::Media::MediaFoundation::IMFTransform,
     out_width: u32,
     out_height: u32,
+    // 解码面可能按宏块补齐。色度平面的起点始终按完整高度计算。
+    visible_height: Option<u32>,
     out_is_nv12: bool,
 }
 
@@ -66,6 +68,7 @@ impl WindowsMfDecoder {
                 transform,
                 out_width: 1080,
                 out_height: 2400,
+                visible_height: None,
                 out_is_nv12: true,
             };
             let _ = dec.negotiate_output_type();
@@ -92,6 +95,7 @@ impl WindowsMfDecoder {
                 if sub == MFVideoFormat_IYUV || sub == MFVideoFormat_NV12 {
                     if unsafe { self.transform.SetOutputType(0, &out_type, 0) }.is_ok() {
                         self.out_is_nv12 = sub == MFVideoFormat_NV12;
+                        self.visible_height = visible_height(&out_type);
                         if let Ok(packed_size) = unsafe { out_type.GetUINT64(&MF_MT_FRAME_SIZE) } {
                             let w = (packed_size >> 32) as u32;
                             let h = (packed_size & 0xFFFF_FFFF) as u32;
@@ -223,13 +227,15 @@ impl WindowsMfDecoder {
                                     u_plane.copy_from_slice(&slice[w * h..w * h + cw * ch]);
                                     v_plane.copy_from_slice(&slice[w * h + cw * ch..expected]);
                                 }
-                                out.push(DecodedYuvFrame {
+                                let mut frame = DecodedYuvFrame {
                                     width: w as u32,
                                     height: h as u32,
                                     y_plane,
                                     u_plane,
                                     v_plane,
-                                });
+                                };
+                                remove_bottom_padding(&mut frame, self.visible_height);
+                                out.push(frame);
                             }
                             let _ = contig.Unlock();
                         }
@@ -238,5 +244,89 @@ impl WindowsMfDecoder {
             }
             true
         }
+    }
+}
+
+/// 仅处理从首行开始的有效区域，避免将带上边距的区域误当作底部填充。
+fn visible_height(media: &windows::Win32::Media::MediaFoundation::IMFMediaType) -> Option<u32> {
+    use windows::Win32::Media::MediaFoundation::{
+        MFVideoArea, MF_MT_GEOMETRIC_APERTURE, MF_MT_MINIMUM_DISPLAY_APERTURE,
+    };
+    for key in [MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_GEOMETRIC_APERTURE] {
+        let mut bytes = [0u8; std::mem::size_of::<MFVideoArea>()];
+        let mut len = 0;
+        if unsafe { media.GetBlob(&key, &mut bytes, Some(&mut len)) }.is_err()
+            || len as usize != bytes.len()
+        {
+            continue;
+        }
+        // 已检查完整结构体大小，字节数组不保证满足 MFVideoArea 的对齐要求。
+        let area = unsafe { bytes.as_ptr().cast::<MFVideoArea>().read_unaligned() };
+        if area.OffsetY.value == 0 && area.OffsetY.fract == 0 && area.Area.cy > 0 {
+            return Some(area.Area.cy as u32);
+        }
+    }
+    None
+}
+
+fn remove_bottom_padding(frame: &mut DecodedYuvFrame, visible: Option<u32>) {
+    let w = frame.width as usize;
+    let h = frame.height as usize;
+    let mut end = match visible {
+        Some(rows) if (2..=frame.height).contains(&rows) => rows as usize & !1,
+        _ => h,
+    };
+    // 缺少准确裁剪信息时，只识别末尾最多一个宏块的全零色度行。
+    // 正常黑色的 U、V 接近 128，不能按亮度判断。保留原高度，避免逐帧尺寸抖动。
+    if end == h {
+        while end > 2 && h - end < 16 {
+            let row = (end - 2) * w / 4..end * w / 4;
+            if !frame.u_plane[row.clone()]
+                .iter()
+                .chain(&frame.v_plane[row])
+                .all(|&v| v == 0)
+            {
+                break;
+            }
+            end -= 2;
+        }
+        if end < h {
+            for plane in [&mut frame.u_plane, &mut frame.v_plane] {
+                let start = end * w / 4;
+                for dst in (start..h * w / 4).step_by(w / 2) {
+                    plane.copy_within(start - w / 2..start, dst);
+                }
+            }
+        }
+        return;
+    }
+    frame.height = end as u32;
+    frame.y_plane.truncate(w * end);
+    frame.u_plane.truncate(w * end / 4);
+    frame.v_plane.truncate(w * end / 4);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mirror_bottom_padding_preserves_black_and_valid_chroma() {
+        let mut frame = DecodedYuvFrame {
+            width: 4,
+            height: 6,
+            y_plane: vec![16; 24],
+            u_plane: vec![90, 91, 128, 128, 0, 0],
+            v_plane: vec![80, 81, 128, 128, 0, 0],
+        };
+        remove_bottom_padding(&mut frame, None);
+        assert_eq!(frame.u_plane, [90, 91, 128, 128, 128, 128]);
+        assert_eq!(frame.v_plane, [80, 81, 128, 128, 128, 128]);
+        assert_eq!(frame.height, 6);
+        remove_bottom_padding(&mut frame, Some(4));
+        assert_eq!(frame.height, 4);
+        assert_eq!(frame.y_plane.len(), 16);
+        assert_eq!(frame.u_plane, [90, 91, 128, 128]);
+        assert_eq!(frame.v_plane, [80, 81, 128, 128]);
     }
 }

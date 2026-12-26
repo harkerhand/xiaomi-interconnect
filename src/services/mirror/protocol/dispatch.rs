@@ -694,7 +694,11 @@ impl MirrorCastChannelService {
                     return Ok(replies);
                 }
 
-                // 仅在手机处于锁屏状态时发送一次 VerifyAction；已解锁状态或同一锁屏周期内重推均不触发弹窗。
+                // Windows 端等待用户在手机上主动解锁，不因状态推送拉起密码验证界面。
+                if cfg!(target_os = "windows") {
+                    return Ok(replies);
+                }
+                // 其他平台仅在手机处于锁屏状态时发送一次 VerifyAction。
                 let should_verify = {
                     let mut sessions = self.sessions.write().unwrap();
                     let entry = sessions.entry(peer_id.to_string()).or_insert_with(|| {
