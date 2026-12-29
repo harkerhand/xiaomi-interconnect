@@ -332,10 +332,6 @@ mod tests {
                 runtime.start_hotspot("", 0, 0).err().unwrap(),
             ),
             (
-                "remote_file.connect",
-                runtime.remote_file_connect("").err().unwrap(),
-            ),
-            (
                 "mishare.send",
                 runtime.send_mishare_files(&[], "").err().unwrap(),
             ),
@@ -452,19 +448,9 @@ mod tests {
                 runtime.start_hotspot("AA000004", 0, 0).err().unwrap(),
             ),
             (
-                "remote_file.connect",
-                serde_json::json!({"device_id": "AA000004"}),
-                runtime.remote_file_connect("AA000004").err().unwrap(),
-            ),
-            (
                 "remote_file.list",
                 serde_json::json!({"device_id": "AA000004", "path": "/sdcard"}),
                 runtime.remote_file_list("AA000004", "/sdcard").err().unwrap(),
-            ),
-            (
-                "remote_file.mount_open",
-                serde_json::json!({"device_id": "AA000004"}),
-                runtime.remote_file_mount_open("AA000004").err().unwrap(),
             ),
         ];
         for (method, params, typed_error) in pc_denied {

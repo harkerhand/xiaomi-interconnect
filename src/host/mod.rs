@@ -19,7 +19,6 @@ pub(crate) mod memory;
 pub mod notify;
 pub mod ring_audio;
 pub mod storage;
-pub mod updater;
 pub(crate) mod lock_policy;
 pub(crate) mod legacy_digest;
 pub(crate) mod logging;

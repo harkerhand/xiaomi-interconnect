@@ -17,9 +17,8 @@ macro_rules! command_names {
             Mirror => [MirrorSnapshot, MirrorStopDevice, MirrorCloseSession, MirrorNavigate,
                 MirrorRequestIdr, MirrorSetAudioRouting, MirrorQueryRecentApps],
             Cast => [MirrorOpenScreen, MirrorOpenApp],
-            RemoteFile => [RemoteFileStatus, RemoteFileConnect, RemoteFileList, RemoteFileCategory,
-                RemoteFileSearch, RemoteFileMkdir, RemoteFileRename, RemoteFileDelete, RemoteFileDownload,
-                RemoteFileUpload, RemoteFileMountOpen, RemoteFileWriteback],
+            RemoteFile => [RemoteFileStatus, RemoteFileList, RemoteFileSearch, RemoteFileMkdir,
+                RemoteFileRename, RemoteFileDelete, RemoteFileDownload, RemoteFileUpload, RemoteFileWriteback],
             Notification => [NotificationHistoryPage, NotificationRelay, NotificationDelete, NotificationClear],
             Ring => [RingSnapshot, RingStart, RingStop],
             Hotspot => [HotspotSnapshot, HotspotSetEnabled, HotspotConnectWifi],
@@ -28,9 +27,6 @@ macro_rules! command_names {
             Settings => [SettingsSnapshot, SettingsDeviceJoinCode, SettingsEnrolNewMacbook, SettingsCheckJoinCode,
                 SettingsSetDeviceMode, SettingsSetTransferPreferences, SettingsSetBool, SettingsSetHistoryTtl,
                 SettingsSetDeviceName, SettingsSetMishareSaveDir],
-            Updater => [UpdaterSnapshot, UpdaterSetChannel, UpdaterSetAutoCheck, UpdaterSetAutoDownload,
-                UpdaterIgnoreBuild, UpdaterCheckNow, UpdaterStartDownload, UpdaterCancelDownload,
-                UpdaterApplyReady],
             System => [ActivateUi, SystemShutdown, SystemRefreshFirewallCache]
         }
     };

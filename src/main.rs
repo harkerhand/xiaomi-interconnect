@@ -60,19 +60,17 @@ struct ParsedArgs {
     custom_data_dir: Option<PathBuf>,
     mirror_endpoint: Option<String>,
     dev_attach: bool,
-    after_update: bool,
 }
 
-/// 解析进程启动参数，提取可选 `--data-dir <path>`、`--endpoint <value>`、`--dev-attach`、`--after-update` 与进程角色。
+/// 解析数据目录、投屏端点、开发挂载标志与进程角色。
 ///
 /// 一旦识别到 `--mishare-confirm`，后续互传选项值或位置参数（如文件名、发送方名称）即使与
-/// 角色标志重名（如 `--ui`、`--hidden`、`--dev-attach`、`--after-update`），也不会覆盖已锁定的 `MishareConfirm` 角色或误开调试挂载。
+/// 角色标志同名，也不会覆盖已锁定的互传确认角色或误开调试挂载。
 fn parse_launch_args(args: &[String]) -> ParsedArgs {
     let mut role = ProcessRole::LaunchOrActivate;
     let mut custom_data_dir = None;
     let mut mirror_endpoint = None;
     let mut dev_attach = false;
-    let mut after_update = false;
 
     let mut idx = 1usize;
     while idx < args.len() {
@@ -108,11 +106,9 @@ fn parse_launch_args(args: &[String]) -> ParsedArgs {
             "--mishare-confirm" => {
                 role = ProcessRole::MishareConfirm;
                 dev_attach = false;
-                after_update = false;
             }
             "--ui" if role != ProcessRole::MishareConfirm => role = ProcessRole::Ui,
             "--dev-attach" if role != ProcessRole::MishareConfirm => dev_attach = true,
-            "--after-update" if role != ProcessRole::MishareConfirm => after_update = true,
             "--daemon" | "--hidden" if role != ProcessRole::MishareConfirm => {
                 role = ProcessRole::DaemonOnly;
             }
@@ -132,7 +128,6 @@ fn parse_launch_args(args: &[String]) -> ParsedArgs {
         custom_data_dir,
         mirror_endpoint,
         dev_attach,
-        after_update,
     }
 }
 
@@ -147,7 +142,7 @@ fn main() {
     match parsed.role {
         ProcessRole::Ui => gpui_app::run_ui_process(data_dir, parsed.dev_attach),
         ProcessRole::DaemonOnly => {
-            daemon::run_daemon_only(data_dir, parsed.custom_data_dir, parsed.after_update)
+            daemon::run_daemon_only(data_dir, parsed.custom_data_dir)
         }
         ProcessRole::MishareConfirm => gpui_app::run_mishare_confirm_from_args(&args, data_dir),
         ProcessRole::MirrorWindow => {
@@ -164,7 +159,7 @@ fn main() {
             }
         }
         ProcessRole::LaunchOrActivate => {
-            daemon::launch_or_activate(data_dir, parsed.custom_data_dir, parsed.after_update);
+            daemon::launch_or_activate(data_dir, parsed.custom_data_dir);
         }
     }
 }
@@ -187,7 +182,6 @@ mod tests {
                 custom_data_dir: None,
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
         assert_eq!(
@@ -197,7 +191,6 @@ mod tests {
                 custom_data_dir: None,
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
         assert_eq!(
@@ -207,7 +200,6 @@ mod tests {
                 custom_data_dir: None,
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
         assert_eq!(
@@ -222,7 +214,6 @@ mod tests {
                 custom_data_dir: Some(PathBuf::from("/tmp/xi-test")),
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
         assert_eq!(
@@ -241,7 +232,6 @@ mod tests {
                 custom_data_dir: Some(PathBuf::from("/tmp/xi-confirm")),
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
         assert_eq!(
@@ -258,7 +248,6 @@ mod tests {
                 custom_data_dir: Some(PathBuf::from("/tmp/xi-mirror")),
                 mirror_endpoint: Some("/tmp/m-12345678.sock".to_string()),
                 dev_attach: false,
-                after_update: false,
             }
         );
         assert_eq!(
@@ -268,7 +257,6 @@ mod tests {
                 custom_data_dir: None,
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
     }
@@ -282,7 +270,6 @@ mod tests {
                 custom_data_dir: None,
                 mirror_endpoint: None,
                 dev_attach: true,
-                after_update: false,
             }
         );
         assert_eq!(
@@ -292,17 +279,6 @@ mod tests {
                 custom_data_dir: None,
                 mirror_endpoint: None,
                 dev_attach: true,
-                after_update: false,
-            }
-        );
-        assert_eq!(
-            parse_launch_args(&argv(&["xiaomi_interconnect", "--after-update"])),
-            ParsedArgs {
-                role: ProcessRole::LaunchOrActivate,
-                custom_data_dir: None,
-                mirror_endpoint: None,
-                dev_attach: false,
-                after_update: true,
             }
         );
     }
@@ -331,7 +307,6 @@ mod tests {
                 custom_data_dir: Some(PathBuf::from("/tmp/xi-confirm-flags")),
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
 
@@ -352,7 +327,6 @@ mod tests {
                 custom_data_dir: Some(PathBuf::from("/tmp/xi-confirm-dev-flag")),
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
 
@@ -375,7 +349,6 @@ mod tests {
                 custom_data_dir: Some(PathBuf::from("/tmp/xi-confirm-pos")),
                 mirror_endpoint: None,
                 dev_attach: false,
-                after_update: false,
             }
         );
     }

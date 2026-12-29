@@ -140,30 +140,12 @@ impl Render for InterconnectWorkspace {
                 });
         }
 
-        // 只在工作台空闲或「关于」页自动提示。其它弹窗关闭后再判断，避免覆盖登录和编辑流程。
-        let can_prompt = match self.route.escape_layer() {
-            EscapeLayer::Page => !self.has_open_scope_popover(cx),
-            EscapeLayer::Control => self.control.read(cx).tab() == ControlTab::About,
-            _ => false,
-        };
-        if can_prompt && self.update_modal.read(cx).should_prompt(&self.snapshot(cx).updater) {
-            self.route.update_open = true;
-        }
-        let show_update = self.route.escape_layer() == EscapeLayer::Update;
-        if show_update {
-            if self.focus_before_update.is_none() {
-                self.focus_before_update = window.focused(cx).or_else(|| Some(self.focus_handle.clone()));
-            }
-            window.focus(&self.focus_handle, cx);
-        } else if let Some(focus) = self.focus_before_update.take() {
-            window.focus(&focus, cx);
-        }
         let active_body = self.active_body();
 
         let root = div()
             .id("window-root")
             .track_focus(&self.focus_handle(cx))
-            .when(!show_update, |root| root.focus_scope(0, cx))
+            .focus_scope(0, cx)
             .on_action(cx.listener(Self::on_focus_search))
             .on_action(cx.listener(Self::on_refresh_state))
             .on_action(cx.listener(Self::on_cancel_or_back))
@@ -234,7 +216,6 @@ impl Render for InterconnectWorkspace {
             .when(self.route.control_open && !self.route.login_open, |el| {
                 el.child(self.control.clone())
             })
-            .when(show_update, |el| el.child(self.update_modal.clone()))
             .when_some(self.feedback.read(cx).message(), |el, msg| {
                 el.child(self.render_feedback_toast(msg, palette))
             });

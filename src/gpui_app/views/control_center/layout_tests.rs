@@ -141,7 +141,7 @@ fn settings_keep_actions_visible_and_clear_confirmation_when_switching(cx: &mut 
                 ControlTab::Diagnostics,
                 "settings-copy-ble",
             ),
-            ("ctrl-nav-about", ControlTab::About, "settings-check-update"),
+            ("ctrl-nav-about", ControlTab::About, "about-version-copy"),
         ] {
             click(nav, cx);
             assert_eq!(view.read_with(cx, |view, _| view.tab()), tab);
@@ -395,9 +395,7 @@ fn diagnostics_scroll_keeps_copy_all_and_resets_on_tab_change(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn about_tab_renders_updater_controls_project_links_and_badge(cx: &mut TestAppContext) {
-    use crate::application_api::UpdaterPhase;
-
+fn about_tab_renders_project_links_and_service_status(cx: &mut TestAppContext) {
     let backend = TestBackend::new();
     let (view, cx) = cx.add_window_view(|_, cx| settings(backend.client.clone(), cx));
     cx.simulate_resize(crate::gpui_app::workspace_window_sizes(true).1);
@@ -412,13 +410,7 @@ fn about_tab_renders_updater_controls_project_links_and_badge(cx: &mut TestAppCo
     let brand_title = cx.debug_bounds("about-brand-title").unwrap();
     let brand_version = cx.debug_bounds("about-brand-version").unwrap();
     let status_pill = cx.debug_bounds("about-service-status").unwrap();
-    let check_row = cx.debug_bounds("settings-check-update").unwrap();
-    let channel = cx.debug_bounds("settings-update-channel").unwrap();
     assert!(brand_card.top() >= header.bottom());
-    assert!(brand_card.bottom() < check_row.top());
-    assert!(check_row.top() >= header.bottom());
-    assert!(check_row.bottom() <= channel.top());
-    assert!(channel.bottom() < panel.bottom());
     assert_eq!(brand_icon.left(), header.left());
     assert_eq!(brand_card.right(), close.right());
     assert_eq!(brand_title.left(), brand_version.left());
@@ -428,7 +420,6 @@ fn about_tab_renders_updater_controls_project_links_and_badge(cx: &mut TestAppCo
     assert!((status_pill.center().y - brand_card.center().y).abs() <= px(1.));
     assert_eq!(status_pill.right(), brand_card.right() - px(16.));
     assert!(brand_title.right() + px(48.) < status_pill.left());
-    assert!(cx.debug_bounds("about-update-badge").is_none());
 
     // 切换服务运行态与流转总开关，状态胶囊始终锚定在品牌卡右内边距并垂直居中。
     for (service_running, flow_enabled) in [(true, true), (true, false), (false, true)] {
@@ -447,19 +438,6 @@ fn about_tab_renders_updater_controls_project_links_and_badge(cx: &mut TestAppCo
         assert!((pill.center().y - brand_card.center().y).abs() <= px(1.));
     }
 
-    // 被动更新状态直接收口到「检查更新」整行，不出现额外的发布页或主行动按钮。
-    for phase in [UpdaterPhase::UpToDate, UpdaterPhase::NoPublishedRelease] {
-        view.update(cx, |view, cx| {
-            view.update_snapshot(Domain::Updater, cx, |snapshot| {
-                snapshot.updater.phase = phase;
-            });
-            cx.notify();
-        });
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("update-action").is_none());
-        assert!(cx.debug_bounds("settings-check-update").is_some());
-    }
-
     // 向下滚动到底部验证项目信息卡片（版本复制、仓库、协议、作者、贡献者）与通栏退出按钮。
     cx.simulate_event(ScrollEvent {
         position: panel.center(),
@@ -469,10 +447,11 @@ fn about_tab_renders_updater_controls_project_links_and_badge(cx: &mut TestAppCo
     cx.run_until_parked();
     let action_rows = [
         "about-version-copy",
-        "about-changelog-link",
         "about-repo-link",
+        "about-fork-link",
         "about-license-link",
         "about-author-link",
+        "about-fork-author-link",
         "about-contributors-link",
     ];
     let first_row = cx.debug_bounds(action_rows[0]).unwrap();
@@ -507,25 +486,4 @@ fn about_tab_renders_updater_controls_project_links_and_badge(cx: &mut TestAppCo
     }));
     click("ctrl-nav-account", cx);
     assert!(view.read_with(cx, |view, _| view.confirm.as_deref().is_none()));
-    click("ctrl-nav-about", cx);
-
-    // 可用和就绪状态都只提供查看入口，日志和更新按钮由工作台弹窗承载。
-    let target = crate::gpui_app::views::update_modal::sample_target();
-    for phase in [
-        UpdaterPhase::Available(target.clone()),
-        UpdaterPhase::ReadyToInstall {
-            target,
-            staged_path: "example-update.zip".into(),
-            install_command_hint: None,
-        },
-    ] {
-        view.update(cx, |view, cx| {
-            view.update_snapshot(Domain::Updater, cx, |snapshot| snapshot.updater.phase = phase);
-        });
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("about-update-badge").is_some());
-        assert_eq!(cx.debug_bounds("settings-check-update"), Some(check_row));
-        assert_eq!(cx.debug_bounds("settings-update-channel"), Some(channel));
-        assert!(cx.debug_bounds("update-dialog").is_none());
-    }
 }

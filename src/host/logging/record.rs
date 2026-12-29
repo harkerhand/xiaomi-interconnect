@@ -322,13 +322,11 @@ impl Record {
                 Ring => return "响铃",
                 Hotspot => return "热点",
                 Cloud => return "云服务",
-                Updater => return "更新",
                 Settings | System => return "系统",
                 ReadDomain => {}
             }
         }
         for (part, label) in [
-            ("updater", "更新"),
             ("mishare", "互传"),
             ("file_transfer", "互传"),
             ("clipboard", "剪贴板"),

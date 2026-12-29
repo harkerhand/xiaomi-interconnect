@@ -130,28 +130,6 @@ impl RemoteFileApi<'_> {
         self.0.run(|rt| Ok(devices(rt.remote_file_status()))).await
     }
 
-    pub(crate) async fn connect(
-        &self,
-        device: &str,
-    ) -> AppResult<(String, Vec<RemoteDeviceFileState>)> {
-        let id = device.to_owned();
-        if let Some(ipc) = self.0.ipc_client() {
-            return match ipc
-                .request_async(RpcRequest::RemoteFileConnect { device: id })
-                .await?
-            {
-                RpcResponse::RemoteFileConnected { device_id, states } => Ok((device_id, states)),
-                _ => Err(AppClient::unexpected_ipc_response()),
-            };
-        }
-        self.0
-            .run(move |rt| {
-                let (id, states) = rt.remote_file_connect(&id)?;
-                Ok((id, devices(states)))
-            })
-            .await
-    }
-
     pub(crate) async fn list(
         &self,
         device: &str,
@@ -173,27 +151,6 @@ impl RemoteFileApi<'_> {
                 Ok((path, entries(files)))
             })
             .await
-    }
-
-    pub(crate) fn category(
-        &self,
-        id: &str,
-        category: RemoteFileCategory,
-    ) -> AppResult<Vec<RemoteFileEntry>> {
-        if let Some(ipc) = self.0.ipc_client() {
-            return match ipc.request_blocking(RpcRequest::RemoteFileCategory {
-                id: id.to_owned(),
-                category,
-            })? {
-                RpcResponse::RemoteFileEntries(items) => Ok(items),
-                _ => Err(AppClient::unexpected_ipc_response()),
-            };
-        }
-        Ok(entries(
-            self.0
-                .active_runtime()?
-                .remote_file_category(id, category.into()),
-        ))
     }
 
     pub(crate) async fn search(
@@ -309,21 +266,6 @@ impl RemoteFileApi<'_> {
         }
         self.0
             .run(move |rt| Ok(rt.remote_file_upload(&id, &path, &dir)?))
-            .await
-    }
-
-    pub(crate) async fn mount_open(&self, id: String) -> AppResult<String> {
-        if let Some(ipc) = self.0.ipc_client() {
-            return match ipc
-                .request_async(RpcRequest::RemoteFileMountOpen { id })
-                .await?
-            {
-                RpcResponse::Text(mount_path) => Ok(mount_path),
-                _ => Err(AppClient::unexpected_ipc_response()),
-            };
-        }
-        self.0
-            .run(move |rt| Ok(rt.remote_file_mount_open(&id)?))
             .await
     }
 

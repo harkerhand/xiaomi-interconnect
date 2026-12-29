@@ -74,14 +74,9 @@ fn device_and_search_stay_separate_when_resizing(cx: &mut TestAppContext) {
     let (page, cx) = open_page(&backend, cx);
     let (initial, minimum) = crate::gpui_app::workspace_window_sizes(true);
     let wide = gpui::size(px(1200.0), initial.height);
-    for (path, category) in [
-        ("/sdcard", None),
-        ("/sdcard/示例", Some(RemoteFileCategory::Image)),
-        ("/sdcard/示例", None),
-    ] {
+    for path in ["/sdcard", "/sdcard/示例"] {
         page.update(cx, |page, cx| {
             page.remote_file_current_path = path.into();
-            page.remote_file_category = category;
             cx.notify();
         });
         for size in [wide, initial, minimum] {
@@ -95,11 +90,8 @@ fn device_and_search_stay_separate_when_resizing(cx: &mut TestAppContext) {
             let add = cx.debug_bounds("rf-add").unwrap();
             let refresh = cx.debug_bounds("rf-refresh").unwrap();
             let title = cx.debug_bounds("page-title").unwrap();
-            let track = cx.debug_bounds("page-filter-track").unwrap();
-            let connection = cx.debug_bounds("rf-connection").unwrap();
-            let first_label = cx.debug_bounds("page-filter-label-0").unwrap();
-            assert_eq!(first_label.left(), title.left());
-            assert!(track.right() < connection.left() && connection.right() < size.width);
+            assert!(cx.debug_bounds("page-filter-track").is_none());
+            assert!(cx.debug_bounds("rf-connection").is_none());
             assert!(device.size.width >= px(76.0) && device.right() < search.left());
             assert_eq!(device.size.height, px(PAGE_CONTROL_HEIGHT_PX));
             assert!((name.center().y - title.center().y).abs() <= px(1.0));

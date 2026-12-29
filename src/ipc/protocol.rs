@@ -12,8 +12,8 @@ use crate::application_api::{
     CloudMediaView, CloudNoteView, CloudSnapshot, CloudTodoView, DeviceState, FindCommand,
     HistoryRead, HotspotState, LoginAction, LoginOutcome, MiShareTransferView, MirrorNavigation,
     MirrorSnapshot, NotificationState, QrImageFormat, QrWaitOutcome, RelayState,
-    RemoteDeviceFileState, RemoteFileCategory, RemoteFileEntry, RingState, SessionId,
-    SettingsState, Update, UpdateChannel, UpdaterState, DeviceMode, TransferPreferences,
+    RemoteDeviceFileState, RemoteFileEntry, RingState, SessionId,
+    SettingsState, Update, DeviceMode, TransferPreferences,
     CloudPeerOptions,
 };
 use crate::application_events::Domain;
@@ -242,16 +242,9 @@ pub(crate) enum RpcRequest {
 
     // 远程文件领域
     RemoteFileStatus,
-    RemoteFileConnect {
-        device: String,
-    },
     RemoteFileList {
         device: String,
         path: String,
-    },
-    RemoteFileCategory {
-        id: String,
-        category: RemoteFileCategory,
     },
     RemoteFileSearch {
         id: String,
@@ -280,9 +273,6 @@ pub(crate) enum RpcRequest {
         id: String,
         path: PathBuf,
         dir: String,
-    },
-    RemoteFileMountOpen {
-        id: String,
     },
     RemoteFileWriteback {
         url: String,
@@ -403,27 +393,6 @@ pub(crate) enum RpcRequest {
         path: PathBuf,
     },
 
-    // 自动更新领域
-    UpdaterSnapshot,
-    UpdaterSetChannel {
-        channel: UpdateChannel,
-    },
-    UpdaterSetAutoCheck {
-        enabled: bool,
-    },
-    UpdaterSetAutoDownload {
-        enabled: bool,
-    },
-    UpdaterIgnoreBuild {
-        build_id: Option<String>,
-    },
-    UpdaterCheckNow,
-    UpdaterStartDownload,
-    UpdaterCancelDownload,
-    UpdaterApplyReady {
-        reopen_ui: bool,
-    },
-
     // 系统与生命周期控制
     ActivateUi,
     OpenMiShareSend {
@@ -482,10 +451,6 @@ pub(crate) enum RpcResponse {
     TransferTask(Option<MiShareTransferView>),
     MirrorSnapshot(MirrorSnapshot),
     RemoteFileDevices(Vec<RemoteDeviceFileState>),
-    RemoteFileConnected {
-        device_id: String,
-        states: Vec<RemoteDeviceFileState>,
-    },
     RemoteFileListed {
         path: String,
         entries: Vec<RemoteFileEntry>,
@@ -512,9 +477,4 @@ pub(crate) enum RpcResponse {
         media: Vec<CloudMediaView>,
     },
     SettingsState(SettingsState),
-    UpdaterState(UpdaterState),
-    UpdaterApplied {
-        restarting: bool,
-        opened_path: Option<PathBuf>,
-    },
 }

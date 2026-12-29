@@ -255,8 +255,6 @@ impl ControlCenterModal {
             ControlTab::About => "ctrl-nav-about",
         };
         let selected = self.control_tab == tab;
-        let show_update_badge =
-            tab == ControlTab::About && self.snapshot(cx).updater.has_unread_badge();
         div()
             .id(id)
             .debug_selector(|| id.into())
@@ -282,14 +280,5 @@ impl ControlCenterModal {
                 window.focus(&this.focus_handle, cx);
             }))
             .child(tab.title())
-            .when(show_update_badge, |item| {
-                item.child(
-                    div()
-                        .debug_selector(|| "about-update-badge".into())
-                        .size(px(6.0))
-                        .rounded_full()
-                        .bg(palette.accent_solid),
-                )
-            })
     }
 }

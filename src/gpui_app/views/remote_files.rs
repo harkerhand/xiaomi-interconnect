@@ -1,4 +1,4 @@
-//! 远程手机文件管理视图（设备选择、分段分类筛选、虚拟化目录列表与拖拽上传）。
+//! 远程手机文件管理视图（设备选择、虚拟化目录列表与拖拽上传）。
 
 use std::sync::Arc;
 
@@ -7,10 +7,12 @@ use gpui::{
     ParentElement, StatefulInteractiveElement, Styled,
 };
 
-use crate::application_api::{DeviceInfo, RemoteFileCategory};
+use crate::application_api::DeviceInfo;
+#[cfg(test)]
+use crate::application_api::RemoteFileCategory;
 use crate::gpui_app::components::{
-    reset_scroll, ui_button, ui_icon_button, ui_segmented_control, virtual_scroll_list_parts,
-    ButtonSize, ButtonVariant, SegmentedOption, SegmentedSize, FONT_CAPTION,
+    reset_scroll, ui_button, ui_icon_button, virtual_scroll_list_parts,
+    ButtonSize, ButtonVariant, FONT_CAPTION,
 };
 use crate::gpui_app::store::{ConfirmGuard, ViewServices};
 use crate::gpui_app::text_input::{TextInput, TextInputEvent};
@@ -37,7 +39,6 @@ pub(crate) struct RemoteFilesView {
     request_generation: u64,
     remote_file_device_id: Option<String>,
     remote_file_current_path: String,
-    remote_file_category: Option<RemoteFileCategory>,
     remote_file_states: Vec<crate::application_api::RemoteDeviceFileState>,
     remote_file_entries: Arc<Vec<crate::application_api::RemoteFileEntry>>,
     remote_file_loading: bool,
@@ -92,7 +93,6 @@ impl RemoteFilesView {
                 this.remote_file_device_id =
                     default_remote_file_device_id(&this.snapshot(cx).devices);
                 this.remote_file_current_path = "/sdcard".into();
-                this.remote_file_category = None;
                 this.remote_file_states.clear();
                 this.remote_file_entries = Arc::default();
                 this.remote_file_loading = false;
@@ -115,7 +115,6 @@ impl RemoteFilesView {
             request_generation: 0,
             remote_file_device_id: initial_rf_dev_id,
             remote_file_current_path: "/sdcard".to_string(),
-            remote_file_category: None,
             remote_file_states: Vec::new(),
             remote_file_entries: Arc::default(),
             remote_file_loading: false,
@@ -131,7 +130,7 @@ impl RemoteFilesView {
         self.select_remote_file_device(device_id, cx);
     }
 
-    /// 新的设备、目录、分类或搜索查询取代旧查询，迟到的结果不得覆盖当前列表。
+    /// 新的设备、目录或搜索查询取代旧查询，迟到的结果不得覆盖当前列表。
     fn begin_request(&mut self, cx: &mut Context<Self>) -> u64 {
         self.name_edit = None;
         self.request_generation = self.request_generation.wrapping_add(1);
@@ -396,23 +395,16 @@ impl RemoteFilesView {
         let smb_ready = active_state
             .as_ref()
             .is_some_and(|s| s.mount_ready || s.auth_status == "authorized");
-        let is_connecting = active_state
-            .as_ref()
-            .is_some_and(|s| s.auth_status == "connecting");
         let has_indexed_files = active_state
             .as_ref()
             .is_some_and(|s| s.indexed_file_count > 0);
 
         let cur_path = self.remote_file_current_path.clone();
         let is_root = cur_path == "/sdcard" || cur_path == "/";
-        let selected_cat = self.remote_file_category;
         let breadcrumbs = build_remote_breadcrumbs(&cur_path);
         let layout = PageLayout::for_records(window_width);
 
-        let dev_id_for_connect = selected_dev_id.clone();
-        let dev_id_for_mount = selected_dev_id.clone();
-        let show_parent =
-            selected_cat.is_some() || !self.remote_file_search_input.read(cx).text().is_empty();
+        let show_parent = !self.remote_file_search_input.read(cx).text().is_empty();
         let dev_id_for_up_bar = selected_dev_id.clone();
         let dev_id_for_drop = selected_dev_id.clone();
         let dev_id_for_crumbs = selected_dev_id.clone();
@@ -422,43 +414,6 @@ impl RemoteFilesView {
         let dev_id_for_rows = selected_dev_id.clone();
 
         let has_eligible_devices = !device_options.is_empty();
-        let connection = div()
-            .debug_selector(|| "rf-connection".into())
-            .ml_auto()
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .when(!smb_ready, |row| {
-                row.child(
-                    ui_button(
-                        "rf-connect-auth-btn",
-                        if is_connecting { "连接中" } else { "连接" },
-                        ButtonVariant::AccentTint,
-                        ButtonSize::Md,
-                        palette,
-                    )
-                    .rounded_full()
-                    .when(is_connecting, |button| button.opacity(0.82))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.connect_remote_file_device(dev_id_for_connect.clone(), cx);
-                    })),
-                )
-            })
-            .child(
-                ui_button(
-                    "rf-mount-open-btn",
-                    "挂载",
-                    ButtonVariant::Subtle,
-                    ButtonSize::Md,
-                    palette,
-                )
-                .rounded_full()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.mount_and_open_remote_files(dev_id_for_mount.clone(), cx);
-                })),
-            );
-
         let page = layout
             .scoped_page(
                 SidebarNavItem::RemoteFiles,
@@ -478,31 +433,15 @@ impl RemoteFilesView {
             });
         let filters = layout
             .filters()
-            .child(ui_segmented_control(
-                SegmentedSize::Page,
-                false,
-                palette,
-                [
-                    (None, "全部"),
-                    (Some(RemoteFileCategory::Image), "图片"),
-                    (Some(RemoteFileCategory::Video), "视频"),
-                    (Some(RemoteFileCategory::Document), "文档"),
-                    (Some(RemoteFileCategory::Audio), "音频"),
-                    (Some(RemoteFileCategory::Archive), "压缩包"),
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(idx, (cat_opt, label))| SegmentedOption {
-                    id: ("rf-tab-cat", idx).into(),
-                    label: label.into(),
-                    selected: selected_cat == cat_opt,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                        this.set_remote_file_category(cat_opt, cx);
-                    })),
-                })
-                .collect(),
-            ))
-            .when(selected_cat.is_none() && !is_root, |row| {
+            .child(
+                div()
+                    .h(px(crate::gpui_app::components::tokens::PAGE_CONTROL_HEIGHT_PX))
+                    .pl(px(crate::gpui_app::components::RECORD_SIDE_PADDING_PX))
+                    .flex()
+                    .items_center()
+                    .child(div().debug_selector(|| "rf-all-label".into()).child("全部")),
+            )
+            .when(!is_root, |row| {
                 let crumb_len = breadcrumbs.len();
                 row.child(
                     ui_icon_button(
@@ -573,8 +512,7 @@ impl RemoteFilesView {
                             },
                         )),
                 )
-            })
-            .child(connection);
+            });
         page.child(filters)
             // 整个文件列表都可接收外部文件拖入。
             .child(
@@ -623,7 +561,7 @@ impl RemoteFilesView {
                                 } else if smb_ready || has_indexed_files {
                                     "可将本机文件直接拖拽到此处上传".to_string()
                                 } else {
-                                    "请点击「连接」读取手机文件".to_string()
+                                    "请确认手机在线后刷新目录".to_string()
                                 };
                                 PageLayout::empty_state(
                                     SidebarNavItem::RemoteFiles,

@@ -42,13 +42,29 @@ pub fn phone_notification_received(
     if !session_has_desktop() || !desktop_notifications_allowed() {
         return;
     }
-    show_desktop_notification(&notification(
+    let message = notification(
         package_name,
         title,
         content,
         verify_code,
         app_icon,
-    ));
+    );
+    // notify-rust 在 Windows 将 image_path 作为正文大图，改用系统预留的应用图标位。
+    #[cfg(target_os = "windows")]
+    if Path::new(&message.icon).is_file() {
+        use winrt_notification::{IconCrop, Toast};
+        if Toast::new("com.xiaomi.interconnect")
+            .title(&message.summary)
+            .text1(&message.body)
+            .icon(Path::new(&message.icon), IconCrop::Square, "")
+            .sound(None)
+            .show()
+            .is_ok()
+        {
+            return;
+        }
+    }
+    show_desktop_notification(&message);
 }
 
 fn notification(
@@ -86,7 +102,9 @@ fn notification(
         let path = rounded.as_deref().unwrap_or(path).to_string_lossy();
         // GNOME 46 从 desktop-entry 识别发送者后，内容图标只读 image-path/image-data。
         // 同时设置标准 app_icon 与 image-path，兼容其他 freedesktop 通知实现。
-        notification.icon(&path).image_path(&path);
+        notification.icon(&path);
+        #[cfg(not(target_os = "windows"))]
+        notification.image_path(&path);
     }
     notification
 }

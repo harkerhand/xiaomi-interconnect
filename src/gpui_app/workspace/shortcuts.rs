@@ -149,11 +149,6 @@ impl InterconnectWorkspace {
                     self.close_login_view(cx);
                 }
             }
-            EscapeLayer::Update => {
-                if !self.update_modal.update(cx, |modal, cx| modal.clear_confirmation(cx)) {
-                    self.close_update_modal(cx);
-                }
-            }
             EscapeLayer::Control => {
                 if !self.control.update(cx, |modal, cx| {
                     modal.clear_confirmation(cx) || modal.handle_escape(window, cx)
@@ -279,7 +274,7 @@ impl InterconnectWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.route.login_open || self.route.update_open {
+        if self.route.login_open {
             return;
         }
         if self.route.control_open {
@@ -297,7 +292,7 @@ impl InterconnectWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.route.login_open || self.route.update_open {
+        if self.route.login_open {
             return;
         }
         if self.route.control_open && self.control.read(cx).tab() == ControlTab::Diagnostics {

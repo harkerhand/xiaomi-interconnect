@@ -245,7 +245,7 @@ async fn typed_rename_preserves_files_and_relocates_nested_mount_entries() {
     assert_eq!(hit.id, hit.path);
     assert_eq!(hit.parent_path, "/sdcard/新版/sub");
     assert_eq!(hit.local_cache_path.as_deref().map(std::path::Path::new), Some(renamed.as_path()));
-    assert_eq!(api.category(id, super::RemoteFileCategory::Archive).unwrap().len(), 1);
+    assert_eq!(hit.category, crate::services::remote_file::RemoteFileCategory::Archive);
     let response = backend.client.test_runtime().dispatch_daemon_value("remote_file.rename", serde_json::json!({
         "device_id": id, "src_path": hit.path, "dst_path": "/sdcard/新版/sub/final.zip"
     }));

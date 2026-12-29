@@ -141,7 +141,6 @@ states! {
         mirror_device_audio: HashMap<String, bool>, recent_apps: Vec<RecentAppView>,
     }
     Hotspot(HotspotState) { hotspot_devices: Vec<HotspotDeviceView>, }
-    Updater(UpdaterState) { updater: crate::host::updater::UpdaterView, }
 }
 
 impl Default for AppSnapshot {
@@ -202,7 +201,6 @@ impl Default for AppSnapshot {
             ble: BleView::default(),
             p2p: P2pView::default(),
             firewall: FirewallView::default(),
-            updater: crate::host::updater::UpdaterView::default(),
         }
     }
 }

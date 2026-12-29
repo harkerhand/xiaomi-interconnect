@@ -35,8 +35,6 @@ pub(crate) struct ControlCenterModal {
     confirm: ConfirmGuard,
     focus_handle: FocusHandle,
     control_tab: ControlTab,
-    /// 仅为本次在「关于」中主动发起的检查打开结果弹窗，切页或关闭设置即失效。
-    pending_update_check: Option<crate::application_api::UpdateChannel>,
     ttl_dropdown_open: bool,
     last_synced_device_name: String,
     device_name_input: Entity<TextInput>,
@@ -175,13 +173,8 @@ impl ControlCenterModal {
         cx.subscribe(&services.runtime, |this, _, domain, cx| {
             if !matches!(
                 domain,
-                Domain::Account | Domain::Device | Domain::Settings | Domain::Updater
+                Domain::Account | Domain::Device | Domain::Settings
             ) {
-                return;
-            }
-            if *domain == Domain::Updater {
-                this.finish_update_check(cx);
-                cx.notify();
                 return;
             }
             if matches!(domain, Domain::Account) || !this.can_show_join_code(cx) {
@@ -204,7 +197,6 @@ impl ControlCenterModal {
             confirm: Default::default(),
             focus_handle: cx.focus_handle(),
             control_tab: ControlTab::Account,
-            pending_update_check: None,
             ttl_dropdown_open: false,
             last_synced_device_name,
             device_name_input,
@@ -222,7 +214,6 @@ impl ControlCenterModal {
         self.join_code.hide();
         self.logs.close();
         self.control_tab = tab;
-        self.pending_update_check = None;
         self.close_popovers(cx);
         self.clear_confirmation(cx);
         reset_scroll("control-center-scroll");
@@ -265,7 +256,6 @@ impl ControlCenterModal {
 }
 impl WorkspacePage for ControlCenterModal {
     fn on_deactivate(&mut self, cx: &mut Context<Self>) {
-        self.pending_update_check = None;
         self.logs.close();
         self.close_popovers(cx);
         self.clear_confirmation(cx);

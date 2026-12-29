@@ -128,9 +128,13 @@ fn main_lists_align_record_columns_and_controls(cx: &mut TestAppContext) {
             );
             assert!(action.right() < row.right(), "{nav:?}");
             if matches!(nav, Clipboard | RemoteFiles) {
-                let track = cx.debug_bounds("page-filter-track").unwrap();
-                let first_label = cx.debug_bounds("page-filter-label-0").unwrap();
-                assert_eq!(track.left(), row.left(), "{nav:?}");
+                let first_label = if nav == Clipboard {
+                    let track = cx.debug_bounds("page-filter-track").unwrap();
+                    assert_eq!(track.left(), row.left(), "{nav:?}");
+                    cx.debug_bounds("page-filter-label-0").unwrap()
+                } else {
+                    cx.debug_bounds("rf-all-label").unwrap()
+                };
                 assert_eq!(first_label.left(), page_title.left(), "{nav:?}");
                 assert_eq!(row, *first_card.get_or_insert(row));
                 assert_eq!(row.top(), cx.debug_bounds("page-body").unwrap().top());

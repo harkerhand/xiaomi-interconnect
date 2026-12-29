@@ -24,66 +24,38 @@ use self::supervisor::ChildSupervisor;
 pub(crate) fn launch_or_activate(
     data_dir: PathBuf,
     custom_data_dir: Option<PathBuf>,
-    after_update: bool,
 ) {
-    if !after_update
-        && matches!(
-            single_instance::try_connect_or_upgrade(&data_dir, true),
-            ProbeOutcome::HandledByExisting | ProbeOutcome::LegacyInstanceRunning
-        )
-    {
+    if matches!(
+        single_instance::try_connect_or_upgrade(&data_dir, true),
+        ProbeOutcome::HandledByExisting | ProbeOutcome::LegacyInstanceRunning
+    ) {
         return;
     }
-    run_daemon(data_dir, custom_data_dir, true, after_update);
+    run_daemon(data_dir, custom_data_dir, true);
 }
 
 /// 仅后台入口（开机自启 / `--daemon`）：已有同版本后台或旧版实例运行则直接退出，否则静默常驻不自动弹窗。
 pub(crate) fn run_daemon_only(
     data_dir: PathBuf,
     custom_data_dir: Option<PathBuf>,
-    after_update: bool,
 ) {
-    if !after_update
-        && matches!(
-            single_instance::try_connect_or_upgrade(&data_dir, false),
-            ProbeOutcome::HandledByExisting | ProbeOutcome::LegacyInstanceRunning
-        )
-    {
+    if matches!(
+        single_instance::try_connect_or_upgrade(&data_dir, false),
+        ProbeOutcome::HandledByExisting | ProbeOutcome::LegacyInstanceRunning
+    ) {
         return;
     }
-    run_daemon(data_dir, custom_data_dir, false, after_update);
+    run_daemon(data_dir, custom_data_dir, false);
 }
 
 fn run_daemon(
     data_dir: PathBuf,
     custom_data_dir: Option<PathBuf>,
     spawn_ui_on_start: bool,
-    after_update: bool,
 ) {
     crate::host::memory::configure_process_allocator();
 
-    let lock_guard = if after_update {
-        // 自动更新重启场景：等待旧守护进程完成退出并释放单实例锁（最多 15 秒），绝不向濒死旧进程转发激活。
-        let mut acquired = None;
-        for _ in 0..150 {
-            match single_instance::try_acquire_daemon_lock(&data_dir) {
-                Ok(Some(guard)) => {
-                    acquired = Some(guard);
-                    break;
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-                Err(err) => {
-                    eprintln!("更新后获取后台守护进程单实例锁失败: {err}");
-                    return;
-                }
-            }
-        }
-        let Some(guard) = acquired else {
-            eprintln!("等待旧版后台守护进程退出超时，未能接管单实例锁");
-            return;
-        };
-        guard
-    } else {
+    let lock_guard = {
         match single_instance::try_acquire_daemon_lock(&data_dir) {
             Ok(Some(guard)) => guard,
             Ok(None) => {
@@ -105,8 +77,6 @@ fn run_daemon(
             }
         }
     };
-
-    crate::host::updater::cleanup_after_update(&data_dir, crate::runtime::runtime_build_id());
 
     let _logging = crate::host::logging::init_logging(&data_dir, crate::host::logging::Role::App);
     crate::host::notify::ensure_platform_notification_identity(&data_dir);

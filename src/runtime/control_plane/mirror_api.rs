@@ -579,17 +579,6 @@ impl Runtime {
                 let devices = self.remote_file_status();
                 service_api_success(serde_json::json!({ "devices": devices }))
             }
-            "remote_file.connect" => {
-                let device_id = request
-                    .params
-                    .get("device_id")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                super::command_response(
-                    self.remote_file_connect(device_id),
-                    |(message, devices)| serde_json::json!({ "accepted": true, "command_dispatched": true, "message": message, "devices": devices }),
-                )
-            }
             "remote_file.list" => {
                 let raw_dev_id = request
                     .params
@@ -605,25 +594,6 @@ impl Runtime {
                     self.remote_file_list(raw_dev_id, path),
                     |(path, entries)| serde_json::json!({ "path": path, "entries": entries }),
                 )
-            }
-            "remote_file.category" => {
-                let device_id = request
-                    .params
-                    .get("device_id")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                let cat_code = request
-                    .params
-                    .get("category")
-                    .and_then(serde_json::Value::as_i64)
-                    .unwrap_or(0) as i32;
-                let cat =
-                    crate::services::remote_file::RemoteFileCategory::from_type_code(cat_code);
-                let entries = self.remote_file_category(device_id, cat);
-                service_api_success(serde_json::json!({
-                    "category": cat_code,
-                    "entries": entries,
-                }))
             }
             "remote_file.search" => {
                 let device_id = request
@@ -744,17 +714,6 @@ impl Runtime {
                         remote_dir,
                     ),
                     |remote_path| serde_json::json!({ "ok": true, "remote_path": remote_path }),
-                )
-            }
-            "remote_file.mount_open" => {
-                let device_id = request
-                    .params
-                    .get("device_id")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                super::command_response(
-                    self.remote_file_mount_open(device_id),
-                    |mount_target| serde_json::json!({ "ok": true, "mount_target": mount_target }),
                 )
             }
             "remote_file.writeback" => {

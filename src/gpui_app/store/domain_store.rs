@@ -63,8 +63,7 @@ pub(super) fn correction_interval(domain: Domain) -> Option<Duration> {
         | Domain::Transfer
         | Domain::Notification
         | Domain::Ring
-        | Domain::Hotspot
-        | Domain::Updater => None,
+        | Domain::Hotspot => None,
     }
 }
 

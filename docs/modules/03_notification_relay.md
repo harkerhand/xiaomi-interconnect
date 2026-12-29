@@ -1,5 +1,7 @@
 # 模块 03：跨端通知流转 (`notifi_trans`)
 
+Windows 手机通知通过 WinRT 的 `appLogoOverride` 展示应用图标。无可用图标或投递失败时退回普通文本通知，避免将图标作为正文大图。
+
 > 文档状态：已跑通验证（生产可用，在 K90 Pro Max / HyperOS 4 实测验证）
 > 核心协议服务：`com.xiaomi.dist.notification.trans` / MessageCenter 动态 topic `notifi_trans`
 > 涉及关键源码：

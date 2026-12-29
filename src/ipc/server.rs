@@ -633,7 +633,6 @@ async fn run_domain_pusher(
     let mut sub_ring = state.client.subscribe(Domain::Ring);
     let mut sub_hotspot = state.client.subscribe(Domain::Hotspot);
     let mut sub_settings = state.client.subscribe(Domain::Settings);
-    let mut sub_updater = state.client.subscribe(Domain::Updater);
 
     loop {
         let changed = tokio::select! {
@@ -683,10 +682,6 @@ async fn run_domain_pusher(
             res = sub_settings.changed() => res.ok().map(|_| {
                 let _ = sub_settings.take_tasks();
                 (Domain::Settings, None)
-            }),
-            res = sub_updater.changed() => res.ok().map(|_| {
-                let _ = sub_updater.take_tasks();
-                (Domain::Updater, None)
             }),
         };
 
@@ -1004,18 +999,9 @@ async fn dispatch_request(
             let states = client.remote_file().status().await?;
             Ok(RpcResponse::RemoteFileDevices(states))
         }
-        RpcRequest::RemoteFileConnect { device } => {
-            let (device_id, states) = client.remote_file().connect(&device).await?;
-            Ok(RpcResponse::RemoteFileConnected { device_id, states })
-        }
         RpcRequest::RemoteFileList { device, path } => {
             let (path, entries) = client.remote_file().list(&device, &path).await?;
             Ok(RpcResponse::RemoteFileListed { path, entries })
-        }
-        RpcRequest::RemoteFileCategory { id, category } => {
-            let entries =
-                run_blocking_rpc(move || client.remote_file().category(&id, category)).await?;
-            Ok(RpcResponse::RemoteFileEntries(entries))
         }
         RpcRequest::RemoteFileSearch { id, query } => {
             let entries = client.remote_file().search(id, query).await?;
@@ -1047,10 +1033,6 @@ async fn dispatch_request(
         RpcRequest::RemoteFileUpload { id, path, dir } => {
             let remote = client.remote_file().upload(&id, &path, &dir).await?;
             Ok(RpcResponse::Text(remote))
-        }
-        RpcRequest::RemoteFileMountOpen { id } => {
-            let mount_path = client.remote_file().mount_open(id).await?;
-            Ok(RpcResponse::Text(mount_path))
         }
         RpcRequest::RemoteFileWriteback { url, path } => {
             client.remote_file().writeback(url, path).await?;
@@ -1335,50 +1317,6 @@ async fn dispatch_request(
         RpcRequest::SettingsSetMishareSaveDir { path } => {
             client.settings().set_mishare_save_dir(path).await?;
             Ok(RpcResponse::Unit)
-        }
-
-        // 自动更新领域
-        RpcRequest::UpdaterSnapshot => {
-            let snapshot = run_blocking_rpc(move || Ok(client.updater().snapshot())).await?;
-            Ok(RpcResponse::UpdaterState(snapshot))
-        }
-        RpcRequest::UpdaterSetChannel { channel } => {
-            client.updater().set_channel(channel).await?;
-            Ok(RpcResponse::Unit)
-        }
-        RpcRequest::UpdaterSetAutoCheck { enabled } => {
-            client.updater().set_auto_check(enabled).await?;
-            Ok(RpcResponse::Unit)
-        }
-        RpcRequest::UpdaterSetAutoDownload { enabled } => {
-            client.updater().set_auto_download(enabled).await?;
-            Ok(RpcResponse::Unit)
-        }
-        RpcRequest::UpdaterIgnoreBuild { build_id } => {
-            client.updater().ignore_build(build_id).await?;
-            Ok(RpcResponse::Unit)
-        }
-        RpcRequest::UpdaterCheckNow => {
-            client.updater().check_now().await?;
-            Ok(RpcResponse::Unit)
-        }
-        RpcRequest::UpdaterStartDownload => {
-            client.updater().start_download().await?;
-            Ok(RpcResponse::Unit)
-        }
-        RpcRequest::UpdaterCancelDownload => {
-            client.updater().cancel_download().await?;
-            Ok(RpcResponse::Unit)
-        }
-        RpcRequest::UpdaterApplyReady { reopen_ui } => {
-            let outcome = client.updater().apply_ready(reopen_ui).await?;
-            if outcome.restarting {
-                (state.on_shutdown)();
-            }
-            Ok(RpcResponse::UpdaterApplied {
-                restarting: outcome.restarting,
-                opened_path: outcome.opened_path,
-            })
         }
 
         // 系统控制

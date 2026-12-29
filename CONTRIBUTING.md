@@ -12,14 +12,14 @@
    - `ProcessRole` 在 `main()` 最早阶段分流 5 种启动角色：`LaunchOrActivate`（默认入口：唤醒已有后台或成为后台并拉起 `--ui`）、`DaemonOnly`（`--daemon` / `--hidden` 静默常驻后台与原生托盘，零 GPUI/GPU 依赖）、`Ui`（`--ui` 独立主界面子进程）、`MishareConfirm`（`--mishare-confirm` 入站接收确认弹窗）与 `MirrorWindow`（`--mirror-window` 独立投屏渲染窗口）。
    - UI 子进程通过本地 IPC 与 [Application API](docs/modules/12_application_api.md) 的 `AppClient` 按业务域订阅 `Store`；关闭主窗口后 `--ui` 进程直接退出释放图形资源，常驻后台继续维持连接与托盘。
 2. **运行时装配与控制面 (`src/runtime/`)**：
-   - **守护进程独占运行时**：常驻后台进程独占 `Arc<Runtime>`，集中实现 SDK 所需的 `HostAdapter`、`IdentityProvider`、`DriverFactory`、`ServiceRegistration`（含电脑/平板与 MacBook 独立身份切换 `device_profile`）、自动更新调度（`updater.rs`）与 `control_plane/`，负责生命周期管理与全局快照聚合。
+   - **守护进程独占运行时**：常驻后台进程独占 `Arc<Runtime>`，负责 SDK 宿主适配、MacBook 身份、驱动工厂、服务注册、控制面和全局快照聚合。
 3. **互联业务服务层 (`src/services/`)**：
    - 15 个业务域平行解耦：`clipboard/`、`file_transfer/`、`mirror/`、`remote_file/`、`ringfind/`、`notify_trans/`、`micloud/` 等；各自持有自身的协议适配器与 `ble_gatt.rs`，通过 SDK `ServiceRegistry`、`TopicRegistry` 与流式/RPC 通道接入互联能力。
 4. **跨平台互联 SDK (`interconnect-sdk/crates/`)**：
    - **`interconnect-core`**：零 UI、零业务、零硬件库依赖的纯协议与会话内核，提供 `InterconnectEngine`、设备发现（mDNS）、证书与 D2D 认证、KCP / P2P 协商、Channel RPC / Stream、`MessageCenter` Topic 与 BLE/P2P 驱动契约（`driver_api`）。
    - **`interconnect-driver-linux` / `interconnect-driver-windows` / `interconnect-driver-macos`**：通过实现 `BleDriver`、`WifiP2pDriver`、`GattLink` 与网络状态接口，封装各自平台的 BlueZ D-Bus / NetworkManager、WinRT BLE / WLAN API 与 macOS CoreBluetooth / CoreWLAN 原生细节。
 5. **系统宿主与媒体平台层 (`src/host/` & `src/platform/`)**：
-   - `host/` 封装桌面剪贴板监听（`arboard` / macOS 原生桥接）、SQLite 历史库、三端系统凭据保管（Linux Secret Service / Windows DPAPI / macOS Keychain）、编译期静态目录脱敏日志与诊断导出（`host/logging/`）、自动更新下载与校验（`host/updater/`）、系统通知、图标与机型图缓存；
+   - `host/` 封装桌面剪贴板监听、SQLite 历史库、三端系统凭据保管、编译期静态目录脱敏日志与诊断导出、系统通知、图标与机型图缓存。
    - `platform/` 保留桌面端投屏所需的原生多媒体/虚拟输入后端（Linux PipeWire / VA-API / V4L2 / uinput、Windows Media Foundation、macOS VideoToolbox）与网络接口桥接。
 
 ```text
@@ -90,14 +90,13 @@ xiaomi-interconnect/
 │   │       ├── control_center/         # 设置中心模态弹窗 (account/general/interconnect/diagnostics/about)
 │   │       └── mishare_window/         # 入站接收确认窗 (confirm_window.rs)
 │   ├── bootstrap.rs                    # 主实例的运行时装配与依赖注入
-│   ├── application_api/                # AppClient、业务接口（含 updater.rs）、模型、错误、订阅与 Unix 兼容入口
+│   ├── application_api/                # AppClient、业务接口、模型、错误、订阅与 Unix 兼容入口
 │   ├── runtime/                        # 运行时装配、控制面与生命周期中枢
 │   │   ├── mod.rs                      # Arc<Runtime> 运行时聚合根
 │   │   ├── host_adapter.rs / identity_provider.rs / driver_factory.rs / service_registration.rs
 │   │   ├── p2p_services.rs             # 当前代次的 P2P 服务准入、分发与投屏保活策略
 │   │   ├── control_plane/              # 服务 API 方法分发器（snapshot / clipboard / mishare / mirror / config_account）
 │   │   ├── clipboard_store.rs          # 剪贴板历史入库、去重与防回环
-│   │   ├── updater.rs                  # 稳定版 / 预览版更新检查与安装调度
 │   │   ├── service_threads.rs / service_events.rs / service_bus.rs
 │   │   └── sync/                       # 业务同步调度器 (devices/clipboard_sync/ble_inbound/mishare/ringfind/mirror_cast)
 │   ├── services/                       # 互联业务服务层（平行解耦 + 各自适配）
@@ -110,7 +109,7 @@ xiaomi-interconnect/
 │   │   ├── micloud/                    # 小米云服务 API、Passport 登录与相册/笔记/待办/查找
 │   │   └── {aiot_action, deviceprofile, handoff, hotspot, kv_sync, messenger, shared_channel, synergy}/
 │   ├── continuity/ & src/bluetooth/    # 桌面端过渡会话适配器与对 SDK 协议的重导出边界
-│   ├── host/                           # 桌面宿主适配层 (clipboard / storage / notify / credential_vault / cache / logging / updater)
+│   ├── host/                           # 桌面宿主适配层（剪贴板、存储、通知、凭据、缓存与日志）
 │   └── platform/                       # 桌面媒体与硬件适配 (audio_pipewire / video_vaapi / v4l2_camera / uinput / wifi_p2p 桥)
 ├── docs/
 │   ├── images/                         # README 展示用的脱敏界面截图（不编入二进制）

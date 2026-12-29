@@ -1,7 +1,7 @@
 //! 远程文件业务的 Runtime 门面，保持发现资格、身份解析和业务授权职责在后端。
 use super::{CommandError, CommandResult, Runtime};
 use crate::services::remote_file::{
-    RemoteDeviceFileState, RemoteFileCategory, RemoteFileEntry, RemoteFileService,
+    RemoteDeviceFileState, RemoteFileEntry, RemoteFileService,
 };
 use std::{
     path::{Path, PathBuf},
@@ -108,56 +108,6 @@ impl Runtime {
         Ok((device_id, target.supports_automatic_session()))
     }
 
-    /// 将远程文件建连失败结果按当前设备状态归类为稳定的 `CommandError`。
-    fn map_remote_file_connect_error(&self, device_id: &str, err: anyhow::Error) -> CommandError {
-        let state = self
-            .plugin_host
-            .remote_file
-            .device_states()
-            .into_iter()
-            .find(|s| {
-                crate::continuity::discovery::endpoint_cache::same_device_id(
-                    &s.device_id,
-                    device_id,
-                )
-            });
-        let detail = err.to_string();
-        if state.as_ref().is_some_and(|s| s.channel_unsupported) {
-            return CommandError::new("device_not_supported", detail);
-        }
-        if state.as_ref().is_some_and(|s| s.peer_ip.is_empty())
-            || !self.has_remote_file_wlan_route(device_id)
-            || detail.contains("尚未完成 WLAN 认证")
-            || detail.contains("WLAN 互联会话")
-        {
-            return CommandError::new("device_offline", detail);
-        }
-        CommandError::new("remote_file_connect_failed", detail)
-    }
-
-    pub(crate) fn remote_file_connect(
-        self: &Arc<Self>,
-        device_id: &str,
-    ) -> CommandResult<(String, Vec<RemoteDeviceFileState>)> {
-        self.require_cross_device_flow()?;
-        let (device_id, _) =
-            self.register_visible_remote_file_target(device_id, "没有可连接的当前账号设备")?;
-        if !self.has_remote_file_wlan_route(&device_id) {
-            let detail = "当前未建立与手机的 WLAN 互联会话，请确认手机与电脑连接同一 Wi-Fi 并开启互联互通";
-            self.plugin_host
-                .remote_file
-                .record_channel_error(&device_id, detail);
-            return Err(CommandError::new("device_offline", detail));
-        }
-        let message = self
-            .plugin_host
-            .remote_file
-            .connect_and_authorize(&device_id)
-            .map_err(|err| self.map_remote_file_connect_error(&device_id, err))?;
-        let devices = self.plugin_host.remote_file.device_states();
-        Ok((message, devices))
-    }
-
     pub(crate) fn remote_file_list(
         self: &Arc<Self>,
         raw_dev_id: &str,
@@ -190,17 +140,6 @@ impl Runtime {
             .list_directory(&device_id, path)
             .map(|entries| (RemoteFileService::normalize_remote_path(path), entries))
             .map_err(|error| CommandError::new("remote_file_list_failed", error.to_string()))
-    }
-
-    pub(crate) fn remote_file_category(
-        &self,
-        device_id: &str,
-        category: RemoteFileCategory,
-    ) -> Vec<RemoteFileEntry> {
-        let peer = self.resolve_sdk_peer(device_id).map(|id| id.to_string());
-        self.plugin_host
-            .remote_file
-            .list_by_category(peer.as_deref().unwrap_or(device_id), category)
     }
 
     pub(crate) fn remote_file_search(&self, device_id: &str, query: &str) -> Vec<RemoteFileEntry> {
@@ -301,38 +240,6 @@ impl Runtime {
             })
     }
 
-    pub(crate) fn remote_file_mount_open(
-        self: &Arc<Self>,
-        device_id: &str,
-    ) -> CommandResult<String> {
-        self.require_cross_device_flow()?;
-        let (resolved_id, _) =
-            self.register_visible_remote_file_target(device_id, "没有可挂载的当前账号设备")?;
-        if !self.plugin_host.remote_file.has_active_smb(&resolved_id) {
-            if !self.has_remote_file_wlan_route(&resolved_id) {
-                return Err(CommandError::new(
-                    "device_offline",
-                    "当前未建立与手机的局域网连接，无法挂载手机存储",
-                ));
-            }
-            let _ = self
-                .plugin_host
-                .remote_file
-                .connect_and_authorize(&resolved_id);
-        }
-        self.plugin_host
-            .remote_file
-            .mount_and_open_in_system_file_manager(&resolved_id)
-            .map_err(|error| {
-                let code = if self.has_remote_file_wlan_route(&resolved_id) {
-                    "remote_file_mount_failed"
-                } else {
-                    "device_offline"
-                };
-                CommandError::new(code, error.to_string())
-            })
-    }
-
     pub(crate) fn remote_file_writeback(
         &self,
         remote_url: &str,
@@ -357,7 +264,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn ble_only_remote_file_mount_fails_immediately_with_device_offline() {
+    fn ble_only_peer_has_no_remote_file_wlan_route() {
         let root =
             std::env::temp_dir().join(format!("remote-mount-offline-{}", uuid::Uuid::new_v4()));
         let runtime = Runtime::open_for_test(&root).unwrap();
@@ -408,75 +315,5 @@ mod tests {
         state.auth_status = "error".into();
         state.channel_unsupported = true;
         assert!(!state.should_auto_connect(1_000_000 + AUTO_RECONNECT_ERROR_COOLDOWN_MS * 10));
-    }
-
-    #[test]
-    fn remote_file_connect_maps_offline_unsupported_and_channel_failures_to_command_error() {
-        let root = std::env::temp_dir().join(format!(
-            "remote-connect-errors-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let runtime = Runtime::open_for_test(&root).unwrap();
-        let dev = "AABBCCDD";
-
-        // 1. 离线 / 无 peer_ip -> device_offline
-        runtime
-            .plugin_host
-            .remote_file
-            .register_peer(dev, "FixturePhone", "");
-        let err_offline = runtime
-            .plugin_host
-            .remote_file
-            .connect_and_authorize(dev)
-            .map_err(|e| runtime.map_remote_file_connect_error(dev, e))
-            .unwrap_err();
-        assert_eq!(err_offline.code, "device_offline");
-
-        // 2. 通道永久不支持 -> device_not_supported
-        runtime
-            .plugin_host
-            .remote_file
-            .register_peer(dev, "FixturePhone", "192.0.2.10");
-        let rf_unsupported = runtime.plugin_host.remote_file.clone();
-        runtime
-            .plugin_host
-            .remote_file
-            .set_connect_handler(Arc::new(move |peer| {
-                rf_unsupported.record_channel_failure(
-                    peer,
-                    "手机端不支持或未开启 DistributedFile 通道 (status=52017)",
-                    true,
-                );
-            }));
-        let err_unsupported = runtime
-            .plugin_host
-            .remote_file
-            .connect_and_authorize(dev)
-            .map_err(|e| runtime.map_remote_file_connect_error(dev, e))
-            .unwrap_err();
-        assert_eq!(err_unsupported.code, "device_not_supported");
-
-        // 3. 通道重试耗尽 / 对端瞬时断开 -> remote_file_connect_failed
-        let rf_failed = runtime.plugin_host.remote_file.clone();
-        runtime
-            .plugin_host
-            .remote_file
-            .set_connect_handler(Arc::new(move |peer| {
-                rf_failed.record_channel_failure(
-                    peer,
-                    "对端主动断开逻辑路由 (status=0, elapsed_ms=95)",
-                    false,
-                );
-            }));
-        let err_failed = runtime
-            .plugin_host
-            .remote_file
-            .connect_and_authorize(dev)
-            .map_err(|e| runtime.map_remote_file_connect_error(dev, e))
-            .unwrap_err();
-        assert_eq!(err_failed.code, "remote_file_connect_failed");
-
-        runtime.shutdown_daemon_runtime();
-        let _ = std::fs::remove_dir_all(root);
     }
 }

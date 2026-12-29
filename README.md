@@ -4,6 +4,12 @@
 
 <h1 align="center">小米互联 (Xiaomi Interconnect)</h1>
 
+> **仓库来源与二次开发**
+>
+> 本仓库由 [harkerhand](https://github.com/harkerhand) 基于 [YunZiA/xiaomi-interconnect](https://github.com/YunZiA/xiaomi-interconnect) 二次开发。原作者为 YunZiA，原项目贡献者及许可证信息保留在仓库中。
+>
+> [本分支源码](https://github.com/harkerhand/xiaomi-interconnect) 主要针对 Windows 投屏和局域网互传做了调整，固定使用 MacBook 身份。应用内不提供版本更新，请从本仓库获取新版本。
+
 <p align="center">
   让 macOS、Windows 与 Linux 作为同账号设备原生接入小米澎湃互联
 </p>
@@ -36,13 +42,13 @@
 - **小米互传（MiShare）**：拖拽文件到设备卡片即可在同一局域网内发送，macOS 内置访达右键「使用小米互传发送」快捷菜单。未授权入站请求默认弹窗确认。
 - **手机通知流转**：短信、验证码与应用消息实时推送至桌面，提醒弹窗支持一键复制验证码或全文，默认过滤音乐切歌等媒体播放控制通知。
 - **妙享投屏与全场景协同**：支持手机投屏与桌面鼠标反向触控（独立硬件渲染窗口）、实时显示手机亮灭屏与电量、一键响铃查找手机、浏览下载手机远程文件，以及查看小米云（相册、笔记、待办、查找设备）。
-- **超轻量后台常驻与自动更新**：纯 Rust + GPUI 原生构建，自动跟随系统深浅色主题；后台守护进程零 GPU 占用常驻托盘，关闭主窗口即释放图形内存；「设置 → 关于」内置稳定版 / 预览版更新检查。
+- **轻量后台常驻**：使用 Rust 和 GPUI 构建，跟随系统深浅色主题。关闭主窗口后释放图形内存，后台服务保留在系统托盘。
 
 ---
 
 ## 下载与安装
 
-直接从 GitHub Releases 获取对应平台的预编译安装包（均附带 `SHA256SUMS.txt` 校验文件）：
+要使用本分支，请查看[本仓库发布页](https://github.com/harkerhand/xiaomi-interconnect/releases)或按下方源码构建说明编译。以下下载链接均为原项目版本：
 
 - **[下载最新稳定版（Latest）](https://github.com/YunZiA/xiaomi-interconnect/releases/latest)** — 推荐日常使用
 - **[下载滚动预览版（Nightly）](https://github.com/YunZiA/xiaomi-interconnect/releases/tag/nightly)** — 体验最新主干功能与修复
@@ -104,7 +110,7 @@ sudo dpkg -i xiaomi-interconnect-*-linux-amd64.deb
 | **妙享投屏与反向控制** | ⚠️ | ⚠️ | ⚠️ | 独立硬件渲染窗口与鼠标触控反控已在 macOS `MacBook` 身份下同网实测通过，跨平台与多机型兼容持续完善中 |
 | **MacBook 独立身份与扫码组网** | ✅ | ✅ | ✅ | 支持按需申请独立证书及扫码组网 |
 | **远程文件与小米云服务** | ⚠️ | ⚠️ | ⚠️ | 支持浏览下载手机远程文件及查看小米云相册、笔记、待办与查找设备，跨机型兼容持续验证中 |
-| **零 GPU 后台驻留与内置更新** | ✅ | ✅ | ✅ | 关闭窗口即释放图形内存，支持系统托盘控制、开机自启与稳定版/预览版更新检查 |
+| **后台驻留** | ✅ | ✅ | ✅ | 关闭窗口即释放图形内存，支持系统托盘控制和开机自启 |
 
 > **规划中 / 暂未开放的能力**：应用接续、键鼠共享、跨端相机、通话流转与网络协同目前仅保留底层协议桩，尚未面向用户开放。各模块实测边界见 [核心模块技术文档](docs/modules/README.md)。
 
@@ -163,7 +169,7 @@ sudo dpkg -i xiaomi-interconnect-*-linux-amd64.deb
 <summary>从源码快速编译（需要 Rust 工具链）</summary>
 
 ```bash
-git clone https://github.com/YunZiA/xiaomi-interconnect.git
+git clone https://github.com/harkerhand/xiaomi-interconnect.git
 cd xiaomi-interconnect
 cargo run --release
 ```
