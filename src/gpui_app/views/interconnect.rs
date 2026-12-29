@@ -40,7 +40,7 @@ impl_page_services!(InterconnectView);
 impl InterconnectView {
     pub(crate) fn new(services: ViewServices, cx: &mut Context<Self>) -> Self {
         use crate::application_api::events::Domain::*;
-        services.observe_domains(&[Clipboard, Ring, Mirror, Hotspot], cx);
+        services.observe_domains(&[Clipboard, Ring, Mirror], cx);
         cx.subscribe(&services.runtime, |this, _, domain, cx| {
             if matches!(domain, Account | Device | Settings) {
                 if *domain == Account || this.snapshot(cx).device_profile.mode != crate::application_api::DeviceMode::MacBook {

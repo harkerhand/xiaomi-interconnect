@@ -199,10 +199,7 @@ impl InterconnectView {
                     || snapshot
                         .ringfind_operations
                         .iter()
-                        .any(|op| op.target.eq_ignore_ascii_case(&device.id) && op.wants_ringing())
-                    || snapshot
-                        .hotspot_for_device(&device.id)
-                        .is_some_and(|state| state.is_active_or_opening());
+                        .any(|op| op.target.eq_ignore_ascii_case(&device.id) && op.wants_ringing());
                 let place = places[slot];
                 let view = cx.weak_entity();
                 let drag = DeviceDrag {

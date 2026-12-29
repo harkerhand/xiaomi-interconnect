@@ -84,18 +84,19 @@ async fn device_profile_ipc_keeps_network_consent_scoped_and_never_enrols_on_swi
     let harness = IpcTestHarness::start().await;
     let settings = harness.client.settings();
     let initial = settings.snapshot().device_profile;
-    assert_eq!(initial.mode, DeviceMode::XiaomiPc);
+    assert_eq!(initial.mode, DeviceMode::MacBook);
     assert_eq!(initial.macbook_credentials, MacBookCredentials::SignedOut);
-    assert!(settings.set_device_mode(DeviceMode::MacBook).await.is_err());
+    assert!(settings.set_device_mode(DeviceMode::XiaomiPc).await.is_err());
     assert!(settings.device_join_code().await.is_err());
     assert!(!settings.is_join_code_current([0; 32]).await.unwrap());
     assert!(harness.client.device().cloud_peer_options("fixture".into(), None).await.is_err());
     assert!(!harness.dir.join("identities").exists());
     let protected = TransferPreferences::defaults(DeviceMode::MacBook);
-    settings.set_transfer_preferences(initial.mode, protected).await.unwrap();
-    settings.set_device_mode(DeviceMode::XiaomiPad).await.unwrap();
-    let pad = settings.snapshot();
-    assert!(pad.spoof_as_pad && pad.device_profile.preferences.permits_p2p());
+    assert!(settings.set_transfer_preferences(initial.mode, TransferPreferences {
+        prefer_lan: false, prevent_wifi_switch: false, allow_cross_network: true,
+    }).await.is_err());
+    assert!(settings.set_device_mode(DeviceMode::XiaomiPad).await.is_err());
+    assert!(settings.set_spoof_as_pad(true).await.is_err());
     assert!(settings.set_transfer_preferences(initial.mode, initial.preferences).await.is_err());
     settings.set_spoof_as_pad(false).await.unwrap();
     let restored = settings.snapshot().device_profile;
@@ -332,7 +333,7 @@ async fn full_13_domains_roundtrip_over_real_local_ipc() {
     assert!(hotspot.hotspot_devices.is_empty());
     assert_eq!(
         client.hotspot().connect_wifi("fixture-peer".into()).await,
-        Err(AppError::Internal("hotspot_not_active".into()))
+        Err(AppError::UnsupportedDevice)
     );
 
     // 11. Account：快照、代次与凭据元数据

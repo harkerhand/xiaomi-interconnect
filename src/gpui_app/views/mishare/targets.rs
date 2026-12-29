@@ -46,7 +46,7 @@ impl MiShareView {
                     );
             }
             let hint = if snapshot.devices.is_empty() {
-                "请确认设备已开启 Wi-Fi 和蓝牙"
+                "请确认手机和电脑已连接同一局域网"
             } else {
                 "当前发现的设备不支持文件互传"
             };

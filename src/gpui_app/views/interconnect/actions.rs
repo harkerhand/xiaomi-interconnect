@@ -1,4 +1,4 @@
-//! 设备互联动作、设备状态刷新与响铃/投屏/热点状态的更新。
+//! 设备互联动作、设备状态刷新与响铃、投屏状态的更新。
 
 use super::*;
 use crate::application_api::{events::Domain, SessionId};
@@ -163,76 +163,6 @@ impl InterconnectView {
             let _ = this.update(cx, |this, cx| {
                 if let Err(err) = res {
                     this.report_error("切换窗口声音", err, cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// 切换指定设备的手机个人热点开关（`hotspot.start` / `hotspot.stop`）。
-    /// 界面状态完全派生自后端权威 `HotspotDeviceView`，不维护前端乐观镜像。
-    pub(crate) fn toggle_device_hotspot(
-        &mut self,
-        device_id: String,
-        device_name: String,
-        cx: &mut Context<Self>,
-    ) {
-        let currently_active = self
-            .snapshot(cx)
-            .hotspot_for_device(&device_id)
-            .is_some_and(|h| h.is_active_or_opening());
-        let next_open = !currently_active;
-        let client = self.client.clone();
-        let dev_name_toast = device_name;
-        cx.spawn(async move |this, cx| {
-            let res = client.hotspot().set_enabled(device_id, next_open).await;
-            let _ = this.update(cx, |this, cx| {
-                this.runtime.update(cx, |store, _| {
-                    store.refresh(crate::application_api::events::Domain::Hotspot);
-                });
-                match res {
-                    Ok(()) => {
-                        this.show_toast(
-                            if next_open {
-                                format!("已向「{dev_name_toast}」请求开启手机热点")
-                            } else {
-                                format!("已向「{dev_name_toast}」请求关闭手机热点")
-                            },
-                            cx,
-                        );
-                    }
-                    Err(err) => {
-                        this.report_error("手机热点操作", err, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// 手动请求本机连接指定设备已开启的手机个人热点 Wi-Fi。
-    pub(crate) fn connect_device_hotspot_wifi(
-        &mut self,
-        device_id: String,
-        device_name: String,
-        cx: &mut Context<Self>,
-    ) {
-        let client = self.client.clone();
-        cx.spawn(async move |this, cx| {
-            let res = client.hotspot().connect_wifi(device_id).await;
-            let _ = this.update(cx, |this, cx| {
-                this.runtime.update(cx, |store, _| {
-                    store.refresh(crate::application_api::events::Domain::Hotspot);
-                });
-                match res {
-                    Ok(()) => {
-                        this.show_toast(format!("正在连接「{device_name}」的热点 Wi-Fi…"), cx);
-                    }
-                    Err(err) => {
-                        this.report_error("连接手机热点 Wi-Fi", err, cx);
-                    }
                 }
                 cx.notify();
             });

@@ -274,6 +274,9 @@ impl Runtime {
 
     /// 定期对账热点交付凭据、信任等级降级、BLE 回退以及收到 `OpenSuccess` 后的连网动作。
     pub(in crate::runtime) fn reconcile_hotspot(self: &Arc<Self>) {
+        if self.lan_only() {
+            return;
+        }
         let (actions, changed) = self.automatic_hotspot_actions();
         for action in actions {
             match action {
@@ -531,6 +534,9 @@ impl Runtime {
 
     /// 手动触发连接指定设备当前已开启的手机个人热点 Wi-Fi。
     pub(crate) fn connect_hotspot_wifi(self: &Arc<Self>, device_id: &str) -> CommandResult<()> {
+        if self.lan_only() {
+            return Err(CommandError::new("device_not_supported", "不支持个人热点"));
+        }
         let Some((target, token_id, ssid, password, encrypt_type)) = self
             .plugin_host
             .hotspot

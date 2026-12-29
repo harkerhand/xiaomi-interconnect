@@ -26,8 +26,8 @@ fn click(id: &'static str, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn device_mode_selector_centers_on_title_and_status(cx: &mut TestAppContext) {
-    use crate::application_api::{DeviceMode, MacBookCredentials};
+fn macbook_profile_has_no_identity_or_network_switches(cx: &mut TestAppContext) {
+    use crate::application_api::MacBookCredentials;
 
     let backend = TestBackend::new();
     let (view, cx) = cx.add_window_view(|_, cx| settings(backend.client.clone(), cx));
@@ -35,15 +35,12 @@ fn device_mode_selector_centers_on_title_and_status(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click("ctrl-nav-interconnect", cx);
 
-    for (mode, credentials) in [
-        (DeviceMode::MacBook, MacBookCredentials::Ready),
-        (DeviceMode::XiaomiPc, MacBookCredentials::Invalid),
-        (DeviceMode::XiaomiPc, MacBookCredentials::Missing),
-        (DeviceMode::XiaomiPad, MacBookCredentials::Present),
+    for credentials in [
+        MacBookCredentials::Ready, MacBookCredentials::Invalid,
+        MacBookCredentials::Missing, MacBookCredentials::Present,
     ] {
         view.update(cx, |view, cx| {
             view.update_snapshot(Domain::Settings, cx, |snapshot| {
-                snapshot.device_profile.mode = mode;
                 snapshot.device_profile.macbook_credentials = credentials;
             });
             cx.notify();
@@ -51,15 +48,10 @@ fn device_mode_selector_centers_on_title_and_status(cx: &mut TestAppContext) {
         cx.run_until_parked();
         let title = cx.debug_bounds("settings-device-mode-title").unwrap();
         let summary = cx.debug_bounds("settings-device-mode-summary").unwrap();
-        let selector = cx.debug_bounds("settings-device-mode").unwrap();
         assert_eq!(title.left(), summary.left());
-        assert!((px(0.)..=px(2.)).contains(&(summary.top() - title.bottom())));
-        assert!(
-            summary.right() < selector.left(),
-            "{mode:?} {summary:?} {selector:?}"
-        );
-        let center = (title.top() + summary.bottom()) / 2.;
-        assert!((selector.center().y - center).abs() <= px(1.), "{mode:?}");
+        for id in ["settings-device-mode", "ctrl-prefer-lan", "ctrl-protect-wifi", "ctrl-cross-network"] {
+            assert!(cx.debug_bounds(id).is_none());
+        }
     }
 }
 
@@ -103,7 +95,7 @@ fn join_code_is_limited_to_the_ready_macbook_profile(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let button = cx.debug_bounds("settings-join-toggle").unwrap();
-    assert!(button.top() >= cx.debug_bounds("settings-device-mode").unwrap().bottom());
+    assert!(button.top() >= cx.debug_bounds("settings-device-mode-summary").unwrap().bottom());
     assert!(button.right() <= cx.debug_bounds("settings-panel").unwrap().right());
     assert!(cx.debug_bounds("settings-join-image").is_none());
     view.update(cx, |view, cx| {
@@ -165,7 +157,7 @@ fn settings_keep_actions_visible_and_clear_confirmation_when_switching(cx: &mut 
             );
             assert!(bounds.right() <= close.right(), "{tab:?}");
             if tab == ControlTab::Interconnect {
-                let modes = cx.debug_bounds("settings-device-mode").unwrap();
+                let modes = cx.debug_bounds("settings-device-mode-summary").unwrap();
                 assert!(modes.left() >= header.left() && modes.right() <= close.right());
                 assert!(modes.bottom() <= bounds.top());
             }
@@ -394,9 +386,8 @@ fn diagnostics_scroll_keeps_copy_all_and_resets_on_tab_change(cx: &mut TestAppCo
     });
     cx.run_until_parked();
     assert_eq!(cx.debug_bounds("settings-copy-all"), Some(all));
-    let wifi = cx.debug_bounds("settings-copy-wifi").unwrap();
+    assert!(cx.debug_bounds("settings-copy-wifi").is_none());
     let identity = cx.debug_bounds("settings-copy-identity").unwrap();
-    assert!(wifi.top() < panel.bottom() && wifi.right() <= close.right());
     assert!(identity.top() < panel.bottom() && identity.right() <= close.right());
     click("ctrl-nav-interconnect", cx);
     click("ctrl-nav-diagnostics", cx);

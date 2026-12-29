@@ -325,18 +325,20 @@ impl PluginHost {
             .expect("KV 同步通道线路配置有效");
         crate::services::upgrade_continuity::register(&registry)
             .expect("UpgradeContinuityService 兼容线路注册应唯一");
-        rpc_adapters::register(&registry, "com.xiaomi.hyperConnect:LyraAccountApService", hotspot.clone())
-            .expect("热点服务注册应唯一");
-        registry.set_wlan_profile("com.xiaomi.hyperConnect:LyraAccountApService", interconnect_core::sdk::WlanChannelProfile {
-            allowed_wire_trust_levels: vec![0x10, 0x28, 0x30],
-            default_wire_trust: 0x30,
-            // 为开启热点时的信任等级降级与 BLE GATT 回退预留时间预算。
-            outbound_open_timeout: std::time::Duration::from_secs(10),
-            compatible_socket_response: true,
-            allow_unwrapped_rpc: true,
-            accept_p2p_upgrade_fallback: true,
-            ..Default::default()
-        }).expect("热点通道线路配置有效");
+        if mode != DeviceMode::MacBook {
+            rpc_adapters::register(&registry, "com.xiaomi.hyperConnect:LyraAccountApService", hotspot.clone())
+                .expect("热点服务注册应唯一");
+            registry.set_wlan_profile("com.xiaomi.hyperConnect:LyraAccountApService", interconnect_core::sdk::WlanChannelProfile {
+                allowed_wire_trust_levels: vec![0x10, 0x28, 0x30],
+                default_wire_trust: 0x30,
+                // 为开启热点时的信任等级降级与 BLE GATT 回退预留时间预算。
+                outbound_open_timeout: std::time::Duration::from_secs(10),
+                compatible_socket_response: true,
+                allow_unwrapped_rpc: true,
+                accept_p2p_upgrade_fallback: true,
+                ..Default::default()
+            }).expect("热点通道线路配置有效");
+        }
         rpc_adapters::register(&registry, "com.milink.service:aiAction", aiot.clone())
             .expect("AIoT 服务注册应唯一");
         let mut aiot_profile = crate::services::auxiliary_wlan_profile(0x30, true);
@@ -894,7 +896,7 @@ pub fn local_capabilities() -> LocalCapabilities {
         support_ble_apple: false,
         support_remote: true,
         support_dual_core_wear: false,
-        hotspot_switch: true,
+        hotspot_switch: false,
         lyra_version: 4,
         screen_state: 1,
         device_name: local_name.clone(),
@@ -1252,9 +1254,9 @@ mod tests {
     }
 
     #[test]
-    fn hotspot_service_advertises_capability_and_wlan_profile() {
+    fn legacy_hotspot_profile_does_not_advertise_switching() {
         let caps = local_capabilities();
-        assert!(caps.hotspot_switch);
+        assert!(!caps.hotspot_switch);
         let host = PluginHost::new("AABBCCDD");
         let profile = host
             .registry

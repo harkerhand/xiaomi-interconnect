@@ -1,4 +1,4 @@
-//! 应用业务 Socket-Proxy 适配器：按已协商服务名选择互传流或通用 RPC。
+//! 直连业务 Socket-Proxy 适配器。文件互传仅由局域网注册表处理。
 
 use crate::continuity::channel_rpc::*;
 use crate::continuity::netbus::service::{supported_logical_service, SupportedLogicalService};
@@ -11,7 +11,7 @@ pub(crate) type ChannelSocketWorker = Arc<dyn Fn(P2pSocket) -> anyhow::Result<()
 
 /// 剪贴板历史由已注册的 Stream 处理器持有，兼容入口只接收明确协商的服务。
 pub(crate) fn build_socket_worker(
-    transfer: Arc<FileTransferEngine>,
+    _transfer: Arc<FileTransferEngine>,
     dispatch: Arc<dyn SocketBusinessDispatch>,
     stop: interconnect_core::driver_api::StopToken,
 ) -> ChannelSocketWorker {
@@ -32,12 +32,7 @@ pub(crate) fn build_socket_worker(
             service,
             Some(SupportedLogicalService::MiShare | SupportedLogicalService::CrossFileShare)
         ) {
-            // 未携带完整身份或已知旧裸服务名的兼容入口仍须人工确认，不能走自动接收。
-            return super::file_transfer::channel_socket::serve_mishare_socket(
-                socket,
-                transfer.clone(),
-                stop.clone(),
-            );
+            anyhow::bail!("文件互传仅支持局域网");
         }
         anyhow::ensure!(socket.peer.is_some(), "数据通道缺少已认证逻辑业务身份");
         anyhow::ensure!(

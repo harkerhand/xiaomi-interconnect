@@ -53,7 +53,7 @@ impl Runtime {
             }
         };
         let explicit = self.settings.read().ok().and_then(|s| s.transfer_settings.explicit(mode));
-        let switches_primary_wifi = self.sdk_host.p2p_switches_primary_wifi();
+        let switches_primary_wifi = !self.lan_only() && self.sdk_host.p2p_switches_primary_wifi();
         DeviceProfileState {
             mode,
             identity_ready,
@@ -140,6 +140,11 @@ impl Runtime {
     }
 
     pub(crate) fn set_device_mode(self: &Arc<Self>, next: DeviceMode) -> Result<()> {
+        // 旧版本 IPC 仍可能提交切换请求，不能让它改变桌面端的固定身份。
+        if self.lan_only() {
+            ensure!(next == DeviceMode::MacBook, "仅支持 MacBook 身份");
+            return Ok(());
+        }
         let _account = lock_required(&self.account.credential_update, "账号更新事务")?;
         ensure!(!self.is_closed(), "互联服务已关闭");
         let old = self.device_mode();
@@ -263,10 +268,15 @@ impl Runtime {
     pub(crate) fn set_transfer_preferences(
         &self, mode: DeviceMode, preferences: TransferPreferences,
     ) -> Result<()> {
+        ensure!(!self.lan_only(), "仅支持局域网传输");
         let _account = lock_required(&self.account.credential_update, "账号更新事务")?;
         ensure!(mode == self.device_mode(), "设备身份已切换，请刷新后再试");
         self.update_config(|c| c.transfer_settings.set(mode, preferences))?;
         self.configure_transfer_channels()
+    }
+
+    pub(super) fn lan_only(&self) -> bool {
+        self.p2p_policy.p2p_preference() == interconnect_core::sdk::P2pPreference::Never
     }
 }
 

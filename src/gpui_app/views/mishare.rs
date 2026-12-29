@@ -254,7 +254,7 @@ impl MiShareView {
                                     .truncate()
                                     .text_size(px(FONT_CAPTION))
                                     .text_color(palette.text_secondary)
-                                    .child("Wi-Fi Direct 默认属公用网络，放行入站规则可避免互传超时失败"),
+                                    .child("请确认防火墙允许本应用接收局域网连接"),
                             ),
                     )
                     .child(

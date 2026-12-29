@@ -9,7 +9,6 @@
 
 mod inbound_tcp;
 mod outbound_express;
-mod outbound_kcp;
 mod outbound_native;
 mod outbound_negotiated;
 

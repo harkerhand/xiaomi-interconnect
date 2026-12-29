@@ -22,18 +22,12 @@ impl InterconnectView {
             .iter()
             .any(|op| op.target.eq_ignore_ascii_case(&device.id) && op.wants_ringing());
         let mirroring = snapshot.is_device_mirroring(&device.id, &device.ip_addresses);
-        let hotspot = snapshot
-            .hotspot_for_device(&device.id)
-            .is_some_and(|state| state.is_active_or_opening());
-
         let show_mirror = device.supports_mirror() || mirroring;
         let show_send = device.supports_file_transfer();
         let show_ring = device.supports_ringfind() || ringing;
-        let show_hotspot = hotspot;
         let action_count = usize::from(show_mirror)
             + usize::from(show_send)
-            + usize::from(show_ring)
-            + usize::from(show_hotspot);
+            + usize::from(show_ring);
         if action_count == 0 {
             return None;
         }
@@ -129,22 +123,6 @@ impl InterconnectView {
                 row.child(ring.on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_device_ring(ring_id.clone(), ring_name.clone(), cx);
                 })))
-            })
-            .when(show_hotspot, |row| {
-                let id = device.id.clone();
-                let name = device.name.clone();
-                row.child(
-                    button(
-                        "find-dev-hotspot-btn",
-                        "关闭热点",
-                        "icons/hotspot.svg",
-                        palette.danger,
-                    )
-                    .debug_selector(|| format!("device-hotspot-{idx}"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_device_hotspot(id.clone(), name.clone(), cx);
-                    })),
-                )
             });
 
         Some(

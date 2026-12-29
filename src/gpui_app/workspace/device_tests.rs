@@ -102,9 +102,8 @@ fn hub_centers_computer_and_keeps_selected_controls_visible(cx: &mut TestAppCont
         assert!(actions.left() >= toolbar.left() && toolbar.right() <= hub.right());
         let send = cx.debug_bounds("device-send-1").unwrap();
         let ring = cx.debug_bounds("device-ring-1").unwrap();
-        let hotspot = cx.debug_bounds("device-hotspot-1").unwrap();
-        assert!(send.right() <= ring.left() && ring.right() <= hotspot.left());
-        assert!(hotspot.right() <= toolbar.right());
+        assert!(cx.debug_bounds("device-hotspot-1").is_none());
+        assert!(send.right() <= ring.left() && ring.right() <= toolbar.right());
         assert!(cx.debug_bounds("sidebar-account-footer").unwrap().bottom() <= size.height);
     }
 
@@ -532,7 +531,7 @@ fn device_types_gate_hub_toolbar_and_detail_actions(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("dev-detail-mirror-btn").is_some());
-    assert!(cx.debug_bounds("dev-detail-hotspot-btn").is_some());
+    assert!(cx.debug_bounds("dev-detail-hotspot-btn").is_none());
     assert!(cx.debug_bounds("dev-detail-send-file-btn").is_some());
     assert!(cx.debug_bounds("dev-detail-remote-files-btn").is_some());
     assert!(cx.debug_bounds("dev-detail-ring-btn").is_some());
@@ -573,7 +572,7 @@ fn device_types_gate_hub_toolbar_and_detail_actions(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn device_detail_hotspot_card_recovers_from_failure_and_shows_wifi_retry(cx: &mut TestAppContext) {
+fn legacy_hotspot_state_does_not_offer_wifi_actions(cx: &mut TestAppContext) {
     let backend = TestBackend::new();
     let phone = sample_device();
     let snapshot = AppSnapshot {
@@ -598,55 +597,8 @@ fn device_detail_hotspot_card_recovers_from_failure_and_shows_wifi_retry(cx: &mu
         root.on_page_event(PageEvent::OpenDeviceDetail("example-phone".into()), cx);
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("dev-detail-hotspot-card").is_some());
+    assert!(cx.debug_bounds("hotspot-connect-wifi-btn").is_none());
     assert!(cx.debug_bounds("hotspot-retry-btn").is_none());
-
-    // 后端路由失败后，界面应展示失败卡片与重试按钮，不得停留在开启中。
-    workspace.update(cx, |root, cx| {
-        root.update_snapshot(Domain::Hotspot, cx, |snapshot| {
-            snapshot.hotspot_devices = vec![HotspotDeviceView {
-                device_id: "example-phone".into(),
-                phase: "Failed".into(),
-                route_status: Some(15021),
-                error_message: Some("手机拒绝热点逻辑通道（status=15021）".into()),
-                ..Default::default()
-            }];
-        });
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("dev-detail-hotspot-card").is_some());
-    assert!(cx.debug_bounds("hotspot-retry-btn").is_some());
-
-    // 开启成功但自动连接 Wi-Fi 失败时，应展示重连 Wi-Fi 与复制密码按钮。
-    workspace.update(cx, |root, cx| {
-        root.update_snapshot(Domain::Hotspot, cx, |snapshot| {
-            snapshot.hotspot_devices = vec![HotspotDeviceView {
-                device_id: "example-phone".into(),
-                phase: "Active".into(),
-                ssid: "ExamplePhoneAP".into(),
-                password: "fixture-password".into(),
-                wifi_state: "Failed".into(),
-                wifi_error: Some("未扫描到热点 Wi-Fi".into()),
-                ..Default::default()
-            }];
-        });
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("hotspot-connect-wifi-btn").is_some());
-    assert!(cx.debug_bounds("hotspot-copy-pwd-btn").is_some());
-    assert!(cx.debug_bounds("hotspot-retry-btn").is_none());
-
-    // 关闭复位为 Idle 后，热点卡片应彻底隐藏。
-    workspace.update(cx, |root, cx| {
-        root.update_snapshot(Domain::Hotspot, cx, |snapshot| {
-            snapshot.hotspot_devices = vec![HotspotDeviceView {
-                device_id: "example-phone".into(),
-                phase: "Idle".into(),
-                ..Default::default()
-            }];
-        });
-    });
-    cx.run_until_parked();
     assert!(cx.debug_bounds("dev-detail-hotspot-card").is_none());
 }
 

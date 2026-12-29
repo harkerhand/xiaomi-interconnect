@@ -535,16 +535,9 @@ mod clipboard_stream_tests {
     }
 
     #[test]
-    fn registered_mishare_stream_keeps_confirmation_denial_before_file_stream_admission() {
-        use crate::services::file_transfer::protocol::{
-            MiShareFileInfo, MiShareFileSendProtocol, MiShareFileSendRequest,
-            MiShareFileSendRequestResponse, MISHARE_TAG_FILE_SEND_REQUEST,
-            MISHARE_TAG_FILE_SEND_RESPONSE,
-        };
-        use std::sync::atomic::{AtomicUsize, Ordering};
+    fn registered_mishare_stream_rejects_non_lan_media_before_admission() {
+        use interconnect_core::sdk::MediumKind;
         let host = PluginHost::new("fixture-host");
-        let sessions = host.begin_session_generation();
-        let stop = interconnect_core::driver_api::StopToken::default();
         let root =
             std::env::temp_dir().join(format!("mishare-registry-fixture-{}", uuid::Uuid::new_v4()));
         let registered = Arc::new(crate::services::file_transfer::FileTransferEngine::new(
@@ -557,107 +550,12 @@ mod clipboard_stream_tests {
             false,
         )
         .unwrap();
-        // 旧 fallback 引擎装有同意处理器；本测试必须经 Registry 选择未装处理器的真实业务实例。
-        let fallback = Arc::new(crate::services::file_transfer::FileTransferEngine::new(
-            root.join("fallback"),
-            &root,
-        ));
-        let fallback_calls = Arc::new(AtomicUsize::new(0));
-        let calls = fallback_calls.clone();
-        fallback.install_confirmation_handler(Arc::new(move |request| {
-            calls.fetch_add(1, Ordering::Relaxed);
-            if let Some(reply) = request.reply {
-                reply.decide(true);
-            }
-        }));
-        let dispatch: Arc<dyn SocketBusinessDispatch> = Arc::new(GenerationDispatch {
-            host: host.clone(),
-            sessions: sessions.clone(),
-        });
-        let worker =
-            crate::services::channel_socket::build_socket_worker(fallback, dispatch, stop.clone());
-        let client = ChannelRpcClient::new();
-        let mut server = ChannelRpcServer::from_connection_private_data(
-            &client.connection_private_data_for_app("com.miui.mishare.connectivity"),
-        )
-        .unwrap();
-        let open = server.open_response().unwrap();
-        let peer = PeerIdentity::from_authenticated(
-            Some("F1F2F3F4"),
-            "fixture-certificate",
-            Some("127.0.0.1:12345".parse().unwrap()),
-        )
-        .unwrap();
-        let _registered_peer = sessions.register(&peer).unwrap();
-        attach_fixture(&mut server, worker, peer, "pcmanager:miLyraShareTransfer");
-        let mut connection = client
-            .connect_socket("127.0.0.1".parse().unwrap(), &open)
-            .unwrap();
-        let request = MiShareFileSendProtocol {
-            tag: MISHARE_TAG_FILE_SEND_REQUEST,
-            version: 1,
-            body: MiShareFileSendRequest {
-                request_id: 1,
-                device_name: "fixture-sender".into(),
-                job_id: "fixture-job".into(),
-                file_info: vec![MiShareFileInfo {
-                    name: "fixture.bin".into(),
-                    size: 5,
-                    id: "fixture-item".into(),
-                    ..Default::default()
-                }],
-                ..Default::default()
-            }
-            .encode_to_vec(),
-        };
-        let mut stream =
-            EncryptedChannelStream::new(&mut connection.session, connection.transport_key);
-        stream
-            .send_control_packet(&wrap_packet_bytes(&request.encode_to_vec()).unwrap())
-            .unwrap();
-        let response = loop {
-            let packet = stream.receive_packet(Duration::from_secs(3)).unwrap();
-            let Ok(payload) = unwrap_packet_bytes(&packet) else {
-                continue;
-            };
-            let Ok(reply) = MiShareFileSendProtocol::decode(payload) else {
-                continue;
-            };
-            if reply.tag == MISHARE_TAG_FILE_SEND_RESPONSE {
-                break MiShareFileSendRequestResponse::decode(reply.body.as_slice()).unwrap();
-            }
-        };
-        assert_eq!(response.reject_reason, 1);
-        assert_eq!(fallback_calls.load(Ordering::Relaxed), 0);
-        // 迟到的数据流元数据不能重开拒绝的接收闸门。
-        stream
-            .send_control_packet(
-                &wrap_packet_file_metadata_with_tag(
-                    5,
-                    "application/octet-stream",
-                    "fixture.bin",
-                    "fixture-item",
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        let rejection = wrap_file_stream_state(0, 4, 0xffff);
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
-        loop {
-            let remaining = deadline
-                .checked_duration_since(std::time::Instant::now())
-                .expect("互传流拒绝超时");
-            if stream.receive_packet(remaining).unwrap() == rejection {
-                break;
-            }
+        for service in ["pcmanager:miLyraShareTransfer", "miShareBasic", "CrossFileShare"] {
+            let policy = host.registry.profile(service).unwrap().medium_policy;
+            assert!(policy.admits(MediumKind::Wlan));
+            assert!(!policy.admits(MediumKind::WifiP2p));
+            assert!(!policy.admits(MediumKind::Ble));
         }
-        assert!(registered.get_progress("inbound-fixture-job").is_none());
-        assert!(std::fs::read_dir(root.join("inbound"))
-            .unwrap()
-            .next()
-            .is_none());
-        stop.request_stop();
-        drop(server);
         let _ = std::fs::remove_dir_all(root);
     }
 }

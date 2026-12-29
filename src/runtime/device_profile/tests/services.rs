@@ -137,9 +137,8 @@ fn active_macbook_keeps_service_switches_and_protocol_roles_independent() {
         for name in ["universalClipboard", "cast", "miplayService", "notifi_trans", "NotificationTrans"] {
             assert_eq!(services.iter().any(|service| service.service_name == name), enabled, "{name}");
         }
-        for name in ["miLyraShareTransfer", "LyraAccountApService"] {
-            assert!(services.iter().any(|service| service.service_name == name));
-        }
+        assert!(services.iter().any(|service| service.service_name == "miLyraShareTransfer"));
+        assert!(!services.iter().any(|service| service.service_name == "LyraAccountApService"));
         let registry = &runtime.plugin_host.registry;
         assert_eq!(registry.is_enabled("universalClipboard"), enabled);
         let wire = DeviceMode::MacBook.mishare();

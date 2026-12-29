@@ -1,4 +1,4 @@
-//! MacBook 与电脑共用已实现的投屏、热点和通知业务，互传及剪贴板独立声明。
+//! MacBook 使用局域网互传，不向对端宣告个人热点服务。
 
 use super::{BusinessServiceInfo, DeviceMode};
 
@@ -8,7 +8,7 @@ pub(super) fn services(
 ) -> Vec<BusinessServiceInfo> {
     shared.retain(|service| {
         !matches!(service.package_name.as_str(), "pcmanager" | "com.miui.mishare.connectivity")
-            && service.service_name != "UniversalClipboard"
+            && !matches!(service.service_name.as_str(), "UniversalClipboard" | "LyraAccountApService")
     });
     let service = |package: &str, name: &str, data: Vec<u8>| BusinessServiceInfo {
         service_name: name.to_owned(),
@@ -43,7 +43,8 @@ mod tests {
         assert!(!native.iter().any(|s| s.package_name == "pcmanager" || s.service_name == "NotificationTrans"));
         assert_eq!(native.iter().find(|s| s.service_name == "miLyraShare").unwrap().service_data, [0,0,0,0,0,0,0,1]);
         assert!(native.iter().any(|s| s.service_name == "universalClipboard" && s.package_name == "com.milink.service"));
-        for name in ["cast", "miplayService", "LyraAccountApService", "shared_channel"] {
+        assert!(!native.iter().any(|s| s.service_name == "LyraAccountApService"));
+        for name in ["cast", "miplayService", "shared_channel"] {
             assert!(native.iter().any(|s| s.service_name == name));
         }
         assert!(!services(pc, false).iter().any(|s| s.service_name.eq_ignore_ascii_case("universalClipboard")));
