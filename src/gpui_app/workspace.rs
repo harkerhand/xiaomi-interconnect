@@ -58,6 +58,8 @@ pub(crate) struct InterconnectWorkspace {
     sidebar_popover_open: bool,
     last_window_logged_in: Option<bool>,
     window_rebuild_pending: bool,
+    /// 同一登录会话只提示一次，窗口重建和设备刷新均保留此标记。
+    certificate_prompted: bool,
     account_generation: u64,
     /// 已播报过连接提示并触发云同步的 `(account_generation, account_user_id)`，用于单源幂等控制。
     announced_account: Option<(u64, String)>,
@@ -161,6 +163,7 @@ impl InterconnectWorkspace {
             sidebar_popover_open: false,
             last_window_logged_in: None,
             window_rebuild_pending: false,
+            certificate_prompted: false,
             account_generation,
             announced_account,
             interconnect,
@@ -248,12 +251,14 @@ impl InterconnectWorkspace {
         let snapshot = self.snapshot(cx);
         if !snapshot.logged_in {
             self.announced_account = None;
+            self.certificate_prompted = false;
             return;
         }
         let key = (generation, snapshot.account_user_id.clone());
         if self.announced_account.as_ref() == Some(&key) {
             return;
         }
+        self.certificate_prompted = false;
         self.announced_account = Some(key);
         self.close_login_view(cx);
         self.show_toast("小米账号已连接并开启同步", cx);
@@ -736,6 +741,64 @@ mod tests {
                 "账号切换后应清空旧目标设备并重新选择新账号设备"
             );
         });
+    }
+
+    #[gpui::test]
+    fn certificate_prompt_waits_for_missing_status_and_respects_dismissal(cx: &mut TestAppContext) {
+        use crate::application_api::MacBookCredentials;
+        let backend = TestBackend::new();
+        let (workspace, cx) = cx.add_window_view(|_, cx| {
+            let mut snapshot = AppSnapshot {
+                logged_in: true,
+                ..Default::default()
+            };
+            snapshot.device_profile.macbook_credentials = MacBookCredentials::Ready;
+            let services = ViewServices::with_snapshot(backend.client.clone(), snapshot, cx);
+            InterconnectWorkspace::with_services(services, cx)
+        });
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        let runtime = workspace.read_with(cx, |root, _| root.runtime.clone());
+        runtime.update(cx, |rt, cx| {
+            rt.mutate(
+                Domain::Settings,
+                |snap| snap.device_profile.macbook_credentials = MacBookCredentials::Missing,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer("稍后再说");
+        workspace.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        workspace.read_with(cx, |root, _| assert!(!root.is_control_open()));
+    }
+
+    #[gpui::test]
+    fn missing_certificate_prompts_once_and_opens_settings(cx: &mut TestAppContext) {
+        let backend = TestBackend::new();
+        let (workspace, cx) = cx.add_window_view(|_, cx| {
+            let mut snapshot = AppSnapshot {
+                logged_in: true,
+                ..Default::default()
+            };
+            snapshot.device_profile.macbook_credentials =
+                crate::application_api::MacBookCredentials::Missing;
+            let services = ViewServices::with_snapshot(backend.client.clone(), snapshot, cx);
+            InterconnectWorkspace::with_services(services, cx)
+        });
+        cx.run_until_parked();
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer("前往申请");
+        cx.run_until_parked();
+        workspace.update(cx, |root, cx| {
+            assert!(root.is_control_open());
+            assert_eq!(root.control.read(cx).tab(), ControlTab::Interconnect);
+            root.close_control_modal(cx);
+        });
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
     }
 
     #[gpui::test]

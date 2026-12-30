@@ -112,7 +112,10 @@ impl Render for InterconnectWorkspace {
                     cx.spawn(async move |cx| {
                         let _ = reopen.await;
                         let _ = entity
-                            .update(cx, |workspace, _| workspace.window_rebuild_pending = false);
+                            .update(cx, |workspace, cx| {
+                                workspace.window_rebuild_pending = false;
+                                cx.notify();
+                            });
                     })
                     .detach();
                 });
@@ -138,6 +141,39 @@ impl Render for InterconnectWorkspace {
                 .when_some(self.feedback.read(cx).message(), |el, msg| {
                     el.child(self.render_feedback_toast(msg, palette))
                 });
+        }
+
+        if !self.window_rebuild_pending
+            && !self.certificate_prompted
+            && !self.route.login_open
+            && !self.route.control_open
+            && self.snapshot(cx).device_profile.macbook_credentials
+                == crate::application_api::MacBookCredentials::Missing
+        {
+            self.certificate_prompted = true;
+            let account = self.announced_account.clone();
+            let workspace = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                let answer = window.prompt(
+                    gpui::PromptLevel::Info,
+                    "首次连接需要 MacBook 独立证书",
+                    Some("请在「设备互联」中点击「申请独立证书」并确认，完成后即可连接同一局域网的设备。"),
+                    &["前往申请", "稍后再说"],
+                    cx,
+                );
+                cx.spawn(async move |cx| {
+                    if let Ok(0) = answer.await {
+                        let _ = workspace.update(cx, |this, cx| {
+                            if this.announced_account == account && this.snapshot(cx).logged_in
+                                && this.snapshot(cx).device_profile.macbook_credentials
+                                    == crate::application_api::MacBookCredentials::Missing
+                            {
+                                this.open_control_modal(ControlTab::Interconnect, cx);
+                            }
+                        });
+                    }
+                }).detach();
+            });
         }
 
         let active_body = self.active_body();
