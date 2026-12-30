@@ -214,5 +214,6 @@ impl ControlCenterModal {
                             ),
                     ),
             )
+            .child(self.network_preferences(palette, cx))
     }
 }

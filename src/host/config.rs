@@ -93,23 +93,6 @@ struct Migration {
 }
 
 impl AppConfig {
-    /// 桌面入口固定使用独立 MacBook 档案。旧身份文件留在原目录，不能复用为 Mac 证书。
-    pub(crate) fn load_desktop(data_dir: PathBuf) -> anyhow::Result<Self> {
-        let mut config = Self::load_or_default(data_dir);
-        let prefs = TransferPreferences::defaults(DeviceMode::MacBook);
-        if config.device_mode != DeviceMode::MacBook
-            || config.transfer_settings.explicit(DeviceMode::MacBook) != Some(prefs)
-            || config.transfer_settings.explicit(DeviceMode::XiaomiPc).is_some()
-            || config.transfer_settings.explicit(DeviceMode::XiaomiPad).is_some()
-        {
-            config.device_mode = DeviceMode::MacBook;
-            config.transfer_settings = TransferSettings::default();
-            config.transfer_settings.set(DeviceMode::MacBook, prefs);
-            config.save()?;
-        }
-        Ok(config)
-    }
-
     fn parse_readonly(data_dir: &std::path::Path) -> (Self, Migration) {
         let config_path = data_dir.join("config.json");
         if let Ok(data) = std::fs::read_to_string(&config_path) {
@@ -310,27 +293,6 @@ pub(crate) fn resolve_configured_download_dir(custom: Option<String>) -> PathBuf
 #[cfg(test)]
 mod tests {
     use super::{AppConfig, DeviceMode, TransferPreferences};
-
-    #[test]
-    fn desktop_migrates_legacy_profiles_without_changing_local_identity() {
-        let root = std::env::temp_dir().join(format!("fixture-desktop-{}", uuid::Uuid::new_v4()));
-        let mut config = AppConfig::load_desktop(root.clone()).unwrap();
-        assert_eq!(config.device_mode, DeviceMode::MacBook);
-        for mode in [DeviceMode::XiaomiPc, DeviceMode::XiaomiPad, DeviceMode::MacBook] {
-            config.device_mode = mode;
-            config.transfer_settings.set(mode, TransferPreferences {
-                prefer_lan: false, prevent_wifi_switch: false, allow_cross_network: true,
-            });
-            config.save().unwrap();
-            let loaded = AppConfig::load_desktop(root.clone()).unwrap();
-            assert_eq!(loaded.device_id, config.device_id);
-            assert_eq!(loaded.device_mode, DeviceMode::MacBook);
-            assert_eq!(loaded.current_settings().trusted_device_type, 14);
-            let prefs = loaded.transfer_settings.get(loaded.device_mode);
-            assert!(prefs.prefer_lan && prefs.prevent_wifi_switch && !prefs.allow_cross_network);
-        }
-        std::fs::remove_dir_all(root).unwrap();
-    }
 
     #[test]
     fn migration_preserves_unrelated_settings_and_legacy_files() {

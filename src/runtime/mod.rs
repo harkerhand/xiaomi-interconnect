@@ -11,6 +11,9 @@ use self::history::HistoryState;
 use self::sync::TransportState;
 use self::sync_lock::MutexExt;
 use crate::application_events::{Changes, Domain};
+use crate::continuity::identity::bootstrap::BootstrapPaths;
+use crate::continuity::identity::profile::LinuxDeviceProfile;
+use crate::continuity::identity::profile::HardwareDescriptor;
 use crate::host::clipboard::ClipboardMonitor;
 use crate::host::config::AppConfig;
 use crate::host::storage::Database;
@@ -156,17 +159,25 @@ impl Runtime {
     }
 
     fn open_internal(data_dir: &Path, test_isolation: bool) -> anyhow::Result<Arc<Self>> {
-        let config = AppConfig::load_desktop(data_dir.to_path_buf())?;
+        let config = AppConfig::load_or_default(data_dir.to_path_buf());
         let db = Arc::new(Database::open(&config.db_path())?);
         if !config.persist_clipboard_history {
             db.clear_all_history()?;
             clear_ephemeral_clipboard_content(&config.data_dir)?;
         }
         db.clean_expired(config.ttl_seconds)?;
+        let local_lyra_device_id = if config.device_mode == crate::host::device_profile::DeviceMode::MacBook {
+            None
+        } else {
+            LinuxDeviceProfile::load_or_create(
+                &BootstrapPaths::for_data_dir(&config.data_dir).profile,
+                &HardwareDescriptor::from(crate::host::device_descriptor::hardware_identity_strings()),
+            ).ok().map(|profile| profile.device_id_short_hex())
+        };
         let runtime = Self::from_parts_inner(
             config,
             db,
-            None,
+            local_lyra_device_id,
             test_isolation,
         )?;
         if !test_isolation {
@@ -193,7 +204,9 @@ impl Runtime {
         let mut engine_config = interconnect_core::sdk::EngineConfig::new(config.data_dir.clone());
         // 桌面默认由 SDK 原生 Engine 独占 WLAN、发现及 BLE 角色，不启动旧 WLAN 服务。
         engine_config.network.manage_wlan = true;
-        engine_config.network.p2p_preference = interconnect_core::sdk::P2pPreference::Never;
+        engine_config.network.p2p_preference = interconnect_core::sdk::P2pPreference::parse(
+            &std::env::var("MISHARE_P2P").unwrap_or_default(),
+        );
         Self::from_parts_with_engine_inner(
             config,
             db,
@@ -246,7 +259,9 @@ impl Runtime {
             service_bus.clone(),
             config.device_mode,
         );
-        let pcmanager_lan_probe = false;
+        let pcmanager_lan_probe = !test_isolation
+            && engine_config.network.p2p_preference == interconnect_core::sdk::P2pPreference::Auto
+            && std::env::var("MISHARE_PCMANAGER_LAN_PROBE").as_deref() == Ok("1");
         crate::services::file_transfer::channel_adapter::register(
             &plugin_host.registry,
             file_transfer.clone(),
@@ -286,7 +301,7 @@ impl Runtime {
         let sdk_host = Arc::new(host_adapter::ApplicationHostAdapter::new(
             &config,
             local_lyra_device_id.as_deref(),
-            Arc::new(interconnect_core::driver_api::wifi_p2p::NoWifiP2pDriver),
+            p2p_driver.clone(),
         ).with_transfer(settings.clone(), &file_transfer));
         let credential = Arc::new(Mutex::new(None));
         let identity_provider = Arc::new(identity_provider::ApplicationIdentityProvider {
@@ -298,14 +313,14 @@ impl Runtime {
             engine_config,
             sdk_host.clone(),
             identity_provider.clone(),
-            interconnect_core::sdk::DriverSet { ble: None, wifi_p2p: None },
+            interconnect_core::sdk::DriverSet { ble: None, wifi_p2p: Some(p2p_driver.clone()) },
             plugin_host.registry.clone(),
             plugin_host.route_policy(),
         )?);
         if let Some(factory) = ble_factory {
             engine.register_ble_driver_factory(factory)?;
         } else if !test_isolation {
-            crate::runtime::driver_factory::register_ble_extensions(&engine)?;
+            crate::runtime::driver_factory::register_ble_extensions(&engine, p2p_driver.clone(), sdk_host.clone())?;
         }
         plugin_host.bind_native_engine(&engine);
         crate::services::notify_trans::topic_handler::register(&engine, plugin_host.notify_trans.clone())?;

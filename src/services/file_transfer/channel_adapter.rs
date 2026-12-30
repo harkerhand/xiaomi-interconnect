@@ -59,7 +59,7 @@ pub(crate) fn register_inline(
         MISHARE_ALIASES,
         &["Transfer", "Share"],
         InlineTrustPolicy::LegacyInteractive,
-        MediumPolicy::WlanOnly,
+        MediumPolicy::Any,
         handler.clone(),
     )?;
     registry.register(
@@ -67,7 +67,7 @@ pub(crate) fn register_inline(
         &["CrossFileShare"],
         &[],
         InlineTrustPolicy::LegacyInteractive,
-        MediumPolicy::WlanOnly,
+        MediumPolicy::Any,
         handler,
     )
 }
@@ -157,7 +157,7 @@ pub(crate) fn register(
     let handler = Arc::new(MiShareStreamHandler(transfer));
     let profile = ChannelProfile {
         trust_policy: TrustPolicy::Authenticated,
-        medium_policy: MediumPolicy::WlanOnly,
+        medium_policy: MediumPolicy::Any,
         idle_timeout: crate::continuity::channel_rpc::BUSINESS_PACKET_TIMEOUT,
     };
     registry.register_stream(
@@ -239,13 +239,6 @@ mod inline_tests {
         }));
         let payload = fixture_request();
         assert!(!inline.contains("fixture.pkg:Transfer"));
-        for medium in [interconnect_core::sdk::MediumKind::WifiP2p, interconnect_core::sdk::MediumKind::Ble] {
-            assert!(inline.dispatch(InlineRouteContext {
-                service_name: "Transfer", peer: None, authenticated_account: None,
-                channel_id: 7, medium,
-            }, &payload, || true).is_none());
-        }
-        assert_eq!(manual.load(Ordering::Relaxed), 0);
         let response = inline
             .dispatch(
                 InlineRouteContext {
@@ -253,7 +246,7 @@ mod inline_tests {
                     peer: None,
                     authenticated_account: Some("fixture-account"),
                     channel_id: 7,
-                    medium: interconnect_core::sdk::MediumKind::Wlan,
+                    medium: interconnect_core::sdk::MediumKind::WifiP2p,
                 },
                 &payload,
                 || true,

@@ -1,7 +1,5 @@
 # 模块 02：小米互传与隔空投送 (`MiShare`)
 
-当前桌面端固定使用 MacBook 身份，仅允许局域网收发。下文涉及热点、蓝牙传文件和 Wi-Fi Direct 的内容仅供查阅历史行为。
-
 ## MacBook 模式
 
 业务引擎仍按 `miShareBasic` 归并服务别名，外部声明和线路目标独立配置。参考小米互联服务 Mac 4.0.5 静态资料，`com.xiaomi.hyperConnect` 声明 `miLyraShare`、`miLyraShareTransfer`、`miShareBasic`，其中发现数据为大端八字节整数 1。出站请求发送到 `com.miui.mishare.connectivity:miLyraShareTransfer`。本机应用为 `com.xiaomi.hyperConnect`，平台 5，WLAN 128，信任等级 48，线路协商 15 秒。手机小米互传 5.5.1 已接受正文 `pkg_name` 为 `com.miui.mishare.connectivity` 的请求。

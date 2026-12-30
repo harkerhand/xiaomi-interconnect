@@ -3,10 +3,11 @@
 use super::*;
 use crate::application_api::RecentAppView;
 
-const QUICK_ACTIONS: [&str; 4] = [
+const QUICK_ACTIONS: [&str; 5] = [
     "dev-detail-mirror-btn",
     "dev-detail-send-file-btn",
     "dev-detail-remote-files-btn",
+    "dev-detail-hotspot-btn",
     "dev-detail-ring-btn",
 ];
 
@@ -104,7 +105,7 @@ fn app_strip_and_full_width_clipboard_fit_the_initial_viewport(cx: &mut TestAppC
         assert!(battery.right() <= status.right());
         let actions = QUICK_ACTIONS.map(|key| cx.debug_bounds(key).unwrap());
         assert!(title.bottom() < actions[0].top() && actions[0].bottom() < apps.top());
-        assert!(actions[0].left() > picture.right() && actions.last().unwrap().right() <= overview.right());
+        assert!(actions[0].left() > picture.right() && actions[4].right() <= overview.right());
         assert!(actions[0].top() < picture.bottom());
         for pair in actions.windows(2) {
             assert_eq!(pair[0].top(), pair[1].top());
@@ -361,7 +362,7 @@ fn active_operations_keep_the_same_button_positions(cx: &mut TestAppContext) {
         });
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("dev-detail-hotspot-card").is_none());
+    assert!(cx.debug_bounds("dev-detail-hotspot-card").is_some());
     assert_eq!(
         QUICK_ACTIONS.map(|key| cx.debug_bounds(key).unwrap()),
         before

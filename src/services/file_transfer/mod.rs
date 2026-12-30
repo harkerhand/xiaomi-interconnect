@@ -14,3 +14,6 @@ pub mod protocol;
 pub use engine::FileTransferEngine;
 pub use media_converter::postprocess_received_file;
 pub use pc_http::PcPushClient;
+pub(crate) mod ble_gatt;
+mod ble_upgrade;
+pub(crate) mod ble_peripheral;

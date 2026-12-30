@@ -48,7 +48,7 @@ pub(crate) struct UiP2pLastJoin {
 }
 
 /// 强类型 Wi-Fi Direct 诊断与偏好状态。
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub(crate) struct UiP2pSnapshot {
     pub state: &'static str,
     pub reason: String,
@@ -274,15 +274,7 @@ impl Runtime {
         if has_active_lan_wlan_peer {
             self.p2p_policy.note_lan_peer_visible();
         }
-        // 旧客户端仍读取该字段，局域网模式不探测无线直连硬件。
-        let p2p = if self.lan_only() {
-            UiP2pSnapshot {
-                state: "disabled",
-                preference: "never",
-                lan_peer: has_active_lan_wlan_peer,
-                ..Default::default()
-            }
-        } else {
+        let p2p = {
             let status = self.p2p_driver.status();
             let preference = match self.p2p_policy.p2p_preference() {
                 interconnect_core::sdk::P2pPreference::Auto => "auto",

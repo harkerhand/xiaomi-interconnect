@@ -1,4 +1,4 @@
-//! 诊断页展示核心总览、工具入口、蓝牙和本机身份。
+//! 诊断页按排障优先级自上而下组织：核心总览 → 工具入口 → 蓝牙 → Wi-Fi Direct → 设备身份。
 
 use gpui::{
     div, prelude::*, px, svg, App, ClickEvent, Context, Div, Hsla, InteractiveElement, IntoElement,
@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::{layout::card, ControlCenterModal};
-use crate::application_api::{events::Domain, AppError, AppSnapshot, BleView};
+use crate::application_api::{events::Domain, AppError, AppSnapshot, BleView, P2pView};
 use crate::gpui_app::components::tokens::{FONT_BODY_LG, FONT_BODY_SM, FONT_CAPTION, RADIUS_CARD};
 use crate::gpui_app::components::{ui_button, ui_kv_row_with_color, ButtonSize, ButtonVariant};
 use crate::gpui_app::theme::ThemePalette;
@@ -49,6 +49,7 @@ impl ControlCenterModal {
             .children(self.render_firewall_banner(&snapshot, palette, cx))
             .child(self.render_tools_card(palette, cx))
             .child(self.render_ble_section(&snapshot, palette, cx))
+            .child(self.render_wifi_section(&snapshot, palette, cx))
             .child(self.render_identity_section(&snapshot, palette, cx))
     }
 
@@ -319,7 +320,108 @@ impl ControlCenterModal {
             .child(kv_card(rows, palette))
     }
 
-    /// 展示本机身份与证书状态。
+    /// 第四层：Wi-Fi Direct 与局域网同网状态，无信道、无入组、无异常时不占空行。
+    fn render_wifi_section(
+        &self,
+        snapshot: &AppSnapshot,
+        palette: ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let p2p = &snapshot.p2p;
+        let muted = palette.text_muted;
+        let p2p_line = self.client.diagnostics().p2p_summary(p2p);
+        let wlan_peers = snapshot.devices.iter().filter(|d| d.has_wlan()).count();
+
+        let (state_text, p2p_color) = match p2p.state.as_str() {
+            "ready" => ("可用", palette.connected),
+            "unsupported" => ("不支持", muted),
+            "failed" => ("探测失败", palette.danger),
+            _ => ("未探测", muted),
+        };
+        let (lan_text, lan_color) = if wlan_peers > 0 {
+            (format!("{wlan_peers} 台"), palette.connected)
+        } else if p2p.lan_peer {
+            ("有".to_owned(), palette.connected)
+        } else {
+            ("无".to_owned(), muted)
+        };
+
+        let mut rows: Vec<(&'static str, String, Hsla)> = vec![("状态", state_text.to_owned(), p2p_color)];
+        if let Some(backend) = p2p_backend_display(p2p) {
+            rows.push(("后端", backend, palette.text_secondary));
+        }
+        rows.push(("局域网对端", lan_text, lan_color));
+        if p2p.wifi_frequency >= 2400 {
+            rows.push(("信道", p2p.channel_label(), palette.text_secondary));
+        }
+        rows.push((
+            "介质广播",
+            p2p.advertised_medium_label(),
+            if p2p.advertised_medium {
+                palette.connected
+            } else {
+                palette.text_secondary
+            },
+        ));
+        if let Some(join) = p2p.last_join.as_ref() {
+            let join_color = if join.succeeded() {
+                palette.connected
+            } else {
+                palette.danger
+            };
+            rows.push(("最近入组", p2p.last_join_label(), join_color));
+        }
+        if p2p.joins > 0 {
+            rows.push(("入组统计", p2p.join_stats_label(), palette.text_secondary));
+        }
+
+        let recent_error = p2p
+            .last_join
+            .as_ref()
+            .map(|join| join.error.trim())
+            .filter(|err| !err.is_empty())
+            .or_else(|| {
+                let reason = p2p.reason.trim();
+                (!reason.is_empty()).then_some(reason)
+            });
+        if let Some(error) = recent_error {
+            rows.push(("失败原因", clip(error, 52), palette.danger));
+        }
+        if snapshot.firewall.supported {
+            let fw = &snapshot.firewall;
+            let fw_color = if fw.needs_remediation() {
+                palette.warning
+            } else if fw.probe_ok {
+                palette.connected
+            } else {
+                muted
+            };
+            let fw_text = if fw.summary.is_empty() {
+                fw.status_label().to_owned()
+            } else {
+                fw.summary.clone()
+            };
+            rows.push(("Windows 防火墙", fw_text, fw_color));
+        }
+
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(section_header_with_copy(
+                "Wi-Fi Direct",
+                "diag-copy-p2p-btn",
+                "settings-copy-wifi",
+                palette,
+                cx.listener(move |this, _, _, cx| {
+                    this.services
+                        .copy_text_with_toast(p2p_line.clone(), "已复制 Wi-Fi 诊断信息", cx);
+                }),
+            ))
+            .child(kv_card(rows, palette))
+    }
+
+    /// 第五层：设备身份模式、独立证书状态与切网策略。
     fn render_identity_section(
         &self,
         snapshot: &AppSnapshot,
@@ -385,6 +487,17 @@ fn ble_status_display(ble: &BleView, palette: ThemePalette) -> (String, Hsla) {
         "unsupported" => ("不支持".to_owned(), palette.text_muted),
         "not_started" => ("未启动".to_owned(), palette.text_muted),
         _ => (ble.state_label().to_owned(), palette.text_muted),
+    }
+}
+
+fn p2p_backend_display(p2p: &P2pView) -> Option<String> {
+    let backend = p2p.backend_label();
+    let iface = p2p.interface.trim();
+    match (backend.as_str(), iface.is_empty()) {
+        ("—", true) => None,
+        ("—", false) => Some(iface.to_owned()),
+        (_, true) => Some(backend),
+        (_, false) => Some(format!("{backend} ({iface})")),
     }
 }
 

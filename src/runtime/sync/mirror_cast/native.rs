@@ -59,13 +59,23 @@ impl Runtime {
         device: &DiscoveredXiaomiDevice,
         pin: Option<ShortDeviceId>,
         endpoint: Option<SocketAddr>,
+        ble_refreshed: bool,
         stop: &StopToken,
     ) -> anyhow::Result<PeerIdentity> {
         self.check_native_mirror_run(stop)?;
         if let Some(peer) = self.ready_native_mirror_peer(device, pin) {
             return Ok(peer);
         }
-        let task = {
+        let task = if ble_refreshed {
+            // BLE 协商所得新端点只能使用已经有可信证书归属的实际对端拨号。
+            let id = pin
+                .or_else(|| self.resolve_sdk_peer(&device.device_id))
+                .ok_or_else(|| anyhow::anyhow!("BLE 刷新的 LAN 端点缺少已认证对端身份"))?;
+            self.engine.connect_verified_endpoint(
+                id,
+                endpoint.ok_or_else(|| anyhow::anyhow!("缺少 BLE 刷新的 LAN 端点"))?,
+            )?
+        } else {
             match self.engine.connect_discovered_peer_with_pin(&device.device_id, pin) {
                 Ok(task) => task,
                 Err(error) => {

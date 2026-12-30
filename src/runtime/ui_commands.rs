@@ -119,9 +119,6 @@ impl Runtime {
         frequency_band: u8,
     ) -> CommandResult<usize> {
         self.require_cross_device_flow()?;
-        if self.lan_only() {
-            return Err(CommandError::new("device_not_supported", "不支持个人热点"));
-        }
         self.require_target_capability(
             device_id,
             |caps| caps.hotspot,
@@ -131,9 +128,6 @@ impl Runtime {
     }
 
     pub(crate) fn stop_hotspot(self: &Arc<Self>, device_id: &str) -> CommandResult<usize> {
-        if self.lan_only() {
-            return Err(CommandError::new("device_not_supported", "不支持个人热点"));
-        }
         self.send_xiaomi_hotspot_close(device_id)
     }
 
@@ -515,19 +509,25 @@ mod tests {
             "invalid_package"
         );
 
-        // 旧接口不能在局域网模式创建热点任务。
+        // 支持热点的手机在无可用 WLAN/BLE 路由时不得假成功返回 Ok(0)，应报错并落入 Failed。
         let offline_err = runtime
             .start_hotspot("AA000001", 0, 0)
             .expect_err("无路由时应返回错误");
-        assert_eq!(offline_err.code, "device_not_supported");
-        assert!(runtime.plugin_host.hotspot.device_state("AA000001").is_none());
+        assert_eq!(offline_err.code, "hotspot_route_unavailable");
+        let hs = runtime
+            .plugin_host
+            .hotspot
+            .device_state("AA000001")
+            .expect("hotspot failed state");
+        assert_eq!(hs.phase, crate::services::hotspot::HotspotPhase::Failed);
+        assert!(hs.error_message.as_deref().is_some_and(|m| !m.is_empty()));
         assert_eq!(
             runtime
                 .connect_hotspot_wifi("AA000001")
                 .err()
                 .unwrap()
                 .code,
-            "device_not_supported"
+            "hotspot_not_active"
         );
 
         // 电视不支持文件互传。

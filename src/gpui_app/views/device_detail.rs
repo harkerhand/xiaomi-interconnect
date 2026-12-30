@@ -3,7 +3,7 @@
 use gpui::{div, prelude::*, px, Context, Window};
 
 use super::InterconnectView;
-use crate::application_api::{AppSnapshot, DeviceInfo};
+use crate::application_api::{AppSnapshot, DeviceInfo, HotspotDeviceView};
 use crate::gpui_app::components::{
     scroll_view, ClipboardRowScope, FONT_BODY_COMPACT, FONT_CAPTION, RADIUS_CONTROL,
 };
@@ -42,6 +42,7 @@ struct DeviceDetail<'a> {
     palette: ThemePalette,
     mirroring: bool,
     ringing: bool,
+    hotspot: Option<&'a HotspotDeviceView>,
 }
 
 impl InterconnectView {
@@ -81,15 +82,17 @@ impl InterconnectView {
                 .ringfind_operations
                 .iter()
                 .any(|op| op.target.eq_ignore_ascii_case(device_id) && op.wants_ringing()),
+            hotspot: snapshot.hotspot_for_device(device_id),
         };
         let windows = detail.mirror_controls(&snapshot, cx);
+        let hotspot = detail.hotspot.filter(|hs| hs.should_show_card());
         let minimum = crate::gpui_app::workspace_window_sizes(true).1;
         let extra = f32::from(size.height - minimum.height).max(0.0);
         // 最小窗口能容纳五行。新增高度由概览和列表共享，按整行分配后将余量均分到概览上下。
         let row_height = f32::from(ClipboardRowScope::SingleDevice.row_height());
         let extra_rows = ((extra - (extra * 0.5).min(96.0)) / row_height).round();
         let extra_gap = (extra - extra_rows * row_height) / 2.0;
-        let has_sessions = !windows.is_empty();
+        let has_sessions = !windows.is_empty() || hotspot.is_some();
         let recent_apps = snapshot.recent_apps_for_device(device_id);
         let apps_expanded =
             self.recent_apps_expanded && recent_apps.len() > recents::APP_PREVIEW_LIMIT;
@@ -111,6 +114,9 @@ impl InterconnectView {
             .children(windows)
             .when(snapshot.device_profile.mode == crate::application_api::DeviceMode::MacBook && device.supports_ringfind(),
                 |body| body.child(self.cloud_peer_card(device, palette, cx)))
+            .when_some(hotspot, |body, hs| {
+                body.child(detail.hotspot_status(hs, cx))
+            })
             .when(show_clips, |body| {
                 let visible_rows = if has_sessions || apps_expanded {
                     4

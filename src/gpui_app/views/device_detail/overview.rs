@@ -194,11 +194,13 @@ impl DeviceDetail<'_> {
     fn quick_actions(&self, cx: &mut Context<InterconnectView>) -> Option<Div> {
         let device = self.device;
         let palette = self.palette;
+        let hotspot = self.hotspot.is_some_and(|hs| hs.is_active_or_opening());
         let show_mirror = device.supports_mirror() || self.mirroring;
         let send = device.supports_file_transfer();
         let browse = device.supports_remote_files();
+        let show_hotspot = device.supports_hotspot() || hotspot;
         let show_ring = device.supports_ringfind() || self.ringing;
-        if !(show_mirror || send || browse || show_ring) {
+        if !(show_mirror || send || browse || show_hotspot || show_ring) {
             return None;
         }
         let normal = (palette.text_primary, palette.subtle_btn_bg);
@@ -293,6 +295,26 @@ impl DeviceDetail<'_> {
                         )
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(PageEvent::OpenRemoteFiles(id.clone()))
+                        })),
+                    )
+                })
+                .when(show_hotspot, |row| {
+                    let id = device.id.clone();
+                    let name = device.name.clone();
+                    let label = if hotspot {
+                        "关闭热点"
+                    } else {
+                        "开启热点"
+                    };
+                    row.child(
+                        button(
+                            "dev-detail-hotspot-btn",
+                            label,
+                            "icons/hotspot.svg",
+                            if hotspot { stop } else { normal },
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_device_hotspot(id.clone(), name.clone(), cx);
                         })),
                     )
                 })
